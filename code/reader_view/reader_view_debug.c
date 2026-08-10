@@ -155,6 +155,9 @@ rvd_projection_hash(const ReaderViewProjection *projection,
   RVD_LABEL(no_annotations); RVD_LABEL(no_bookmarks);
   RVD_LABEL(no_highlights); RVD_LABEL(no_notes);
   RVD_LABEL(find_placeholder);
+  RVD_LABEL(page_number); RVD_LABEL(page_number_input);
+  RVD_LABEL(invalid_page_number); RVD_LABEL(page_number_overflow);
+  RVD_LABEL(page_number_out_of_range);
 #undef RVD_LABEL
   hash = rvd_hash_status(hash, projection->progress.status);
   hash = rvd_hash_u64(hash, projection->progress.location_index);

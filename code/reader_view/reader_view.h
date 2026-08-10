@@ -9,6 +9,9 @@ enum
   READER_VIEW_NOTE_DRAFT_CAP = 512,
   READER_VIEW_FIND_HISTORY_EDIT_CAP = 16,
   READER_VIEW_FIND_HISTORY_TEXT_CAP = 512,
+  READER_VIEW_DIRECT_PAGE_DRAFT_CAP = 21,
+  READER_VIEW_DIRECT_PAGE_HISTORY_EDIT_CAP = 8,
+  READER_VIEW_DIRECT_PAGE_HISTORY_TEXT_CAP = 256,
   READER_VIEW_NOTE_HISTORY_EDIT_CAP = 64,
   READER_VIEW_NOTE_HISTORY_TEXT_CAP = 4096,
   READER_VIEW_TOC_ROW_CAP = 64,
@@ -28,7 +31,10 @@ enum
   READER_VIEW_LIST_RECORD_CAP = 208,
   READER_VIEW_SIDENAV_RECORD_CAP = 64,
   READER_VIEW_REFERENCE_SIDENAV_RECORD_CAP = READER_VIEW_TOC_ROW_CAP + 2,
-  READER_VIEW_TEXT_INPUT_CAP = 1,
+  /* Frozen API 3 member capacity; its public storage offset must not move. */
+  READER_VIEW_API3_TEXT_INPUT_CAP = 1,
+  /* API 4 uses a new append-only contiguous block for Find plus direct page. */
+  READER_VIEW_TEXT_INPUT_CAP = 2,
   READER_VIEW_TEXT_AREA_CAP = 1,
   READER_VIEW_TEXT_AREA_ROW_CAP = READER_VIEW_NOTE_DRAFT_CAP,
   READER_VIEW_TEXT_AREA_SELECTION_CAP = 64,
@@ -233,6 +239,8 @@ enum
   ReaderViewFeature_DistractionFree = 1ull << 11,
   ReaderViewFeature_Lookup          = 1ull << 12,
   ReaderViewFeature_Export          = 1ull << 13,
+  /* API 4: enables bounded direct page-number entry from the footer label. */
+  ReaderViewFeature_DirectPageNumber = 1ull << 14,
 };
 
 typedef UI0U32 ReaderViewDocumentFlags;
@@ -431,6 +439,15 @@ typedef struct ReaderViewLabels
   ReaderViewText note_placeholder;
   ReaderViewText save;
   ReaderViewText cancel_note;
+  /*
+   * API 4 source-ABI tail: this nested growth intentionally shifts the later
+   * ReaderViewProjection suffix and therefore requires an API-pinned rebuild.
+   */
+  ReaderViewText page_number;
+  ReaderViewText page_number_input;
+  ReaderViewText invalid_page_number;
+  ReaderViewText page_number_overflow;
+  ReaderViewText page_number_out_of_range;
 } ReaderViewLabels;
 
 typedef struct ReaderViewProjection
@@ -477,7 +494,18 @@ typedef enum ReaderViewPopupKind
   ReaderViewPopup_NoteEditor,
   /* Appended in API 3 so the existing popup values remain stable. */
   ReaderViewPopup_RightFilter,
+  /* Appended in API 4; API 3 popup identities remain stable. */
+  ReaderViewPopup_DirectPageNumber,
 } ReaderViewPopupKind;
+
+typedef enum ReaderViewDirectPageValidation
+{
+  ReaderViewDirectPageValidation_None,
+  ReaderViewDirectPageValidation_Empty,
+  ReaderViewDirectPageValidation_InvalidDecimal,
+  ReaderViewDirectPageValidation_Overflow,
+  ReaderViewDirectPageValidation_OutOfRange,
+} ReaderViewDirectPageValidation;
 
 typedef enum ReaderViewPanelSide
 {
@@ -563,6 +591,17 @@ typedef struct ReaderViewState
   ReaderViewPopupKind prior_popup_kind;
   /* Deferred until a newly opened left-panel layout is published. */
   ReaderViewLeftPanelMode pending_left_panel_focus;
+
+  /* API 4 bounded state is append-only and independent of Find editing. */
+  UI0TextInputState direct_page_input;
+  UI0TextInputHistory direct_page_history;
+  UI0TextInputHistoryEdit
+    direct_page_history_edits[READER_VIEW_DIRECT_PAGE_HISTORY_EDIT_CAP];
+  char direct_page_history_text[READER_VIEW_DIRECT_PAGE_HISTORY_TEXT_CAP];
+  char direct_page_history_scratch[READER_VIEW_DIRECT_PAGE_DRAFT_CAP];
+  char direct_page_draft[READER_VIEW_DIRECT_PAGE_DRAFT_CAP];
+  UI0S32 direct_page_draft_length;
+  ReaderViewDirectPageValidation direct_page_validation;
 } ReaderViewState;
 
 typedef enum ReaderViewLayoutMode
@@ -656,6 +695,8 @@ typedef struct ReaderViewInput
   UI0S32 move_horizontal_delta;
   ReaderViewRangeMove range_move;
   UI0B32 escape_pressed;
+  /* API 4 input is independent of the existing Find and Note streams. */
+  UI0TextInputFrameInput direct_page_text;
 } ReaderViewInput;
 
 typedef enum ReaderViewActionKind
@@ -743,6 +784,8 @@ typedef enum ReaderViewSemanticRole
   ReaderViewSemantic_Menu,
   ReaderViewSemantic_MenuItem,
   ReaderViewSemantic_Status,
+  /* Appended in API 4 for non-search, single-line editable text. */
+  ReaderViewSemantic_TextBox,
 } ReaderViewSemanticRole;
 
 typedef UI0U32 ReaderViewSemanticFlags;
@@ -798,6 +841,11 @@ typedef enum ReaderViewSemanticControl
   ReaderViewSemanticControl_RightActionToggleStar,
   ReaderViewSemanticControl_RightActionEditNote,
   ReaderViewSemanticControl_RightActionDelete,
+  /* API 4 direct-page identities; native adapters must not match labels. */
+  ReaderViewSemanticControl_DirectPageTrigger,
+  ReaderViewSemanticControl_DirectPageInput,
+  ReaderViewSemanticControl_DirectPageCommit,
+  ReaderViewSemanticControl_DirectPageValidation,
 } ReaderViewSemanticControl;
 
 typedef struct ReaderViewSemanticNode
@@ -833,6 +881,8 @@ enum
   ReaderViewFrameError_InvalidChoice      = 1u << 10,
   ReaderViewFrameError_InvalidProgress    = 1u << 11,
   ReaderViewFrameError_InvalidAttachment  = 1u << 12,
+  /* API 4: a text edit or transfer exceeded its fixed public capacity. */
+  ReaderViewFrameError_TextCapacity       = 1u << 13,
 };
 
 typedef UI0U32 ReaderViewFrameChangeFlags;
@@ -856,7 +906,8 @@ typedef struct ReaderViewFrameStorage
   UI0ToolbarSlotRecord toolbar_slots[READER_VIEW_TOOLBAR_SLOT_CAP];
   UI0ListRowRecord list_records[READER_VIEW_LIST_RECORD_CAP];
   UI0SidenavRecord sidenav_records[READER_VIEW_SIDENAV_RECORD_CAP];
-  UI0TextInputRecord text_input_records[READER_VIEW_TEXT_INPUT_CAP];
+  /* Frozen API 3 member: retain its size and every following member offset. */
+  UI0TextInputRecord text_input_records[READER_VIEW_API3_TEXT_INPUT_CAP];
   UI0TextAreaRecord text_area_records[READER_VIEW_TEXT_AREA_CAP];
   UI0SliderRecord slider_records[READER_VIEW_SLIDER_CAP];
   UI0ScrollRecord scroll_records[READER_VIEW_SCROLL_CAP];
@@ -874,6 +925,8 @@ typedef struct ReaderViewFrameStorage
     note_text_area_selection_records[READER_VIEW_TEXT_AREA_SELECTION_CAP];
   UI0TextAreaRow
     note_text_area_layout_rows[READER_VIEW_TEXT_AREA_ROW_CAP];
+  /* API 4 active text-input storage is appended after the complete API 3 ABI. */
+  UI0TextInputRecord api4_text_input_records[READER_VIEW_TEXT_INPUT_CAP];
 } ReaderViewFrameStorage;
 
 typedef struct ReaderViewBuildInput

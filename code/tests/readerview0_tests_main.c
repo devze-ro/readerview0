@@ -1,9 +1,44 @@
 #include <stdio.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "readerview0.h"
 #include "reader_view/reader_view_debug.h"
+
+#if UINTPTR_MAX == UINT64_MAX
+# define TEST_API3_TEXT_INPUT_OFFSET 523840u
+# define TEST_API3_TEXT_AREA_OFFSET 524024u
+# define TEST_API3_FRAME_STORAGE_SIZE 655808u
+# define TEST_API3_LABELS_SIZE 1008u
+# define TEST_API3_STATE_SIZE 15216u
+# define TEST_API3_INPUT_SIZE 208u
+# define TEST_API3_PROJECTION_LABELS_OFFSET 104u
+# define TEST_API3_PROJECTION_PROGRESS_OFFSET 1112u
+# define TEST_API3_PROJECTION_SETTINGS_OFFSET 1224u
+# define TEST_API3_PROJECTION_TOC_OFFSET 1280u
+# define TEST_API3_PROJECTION_FIND_OFFSET 1344u
+# define TEST_API3_PROJECTION_RIGHT_OFFSET 1440u
+# define TEST_API3_PROJECTION_SELECTION_OFFSET 1544u
+# define TEST_API3_PROJECTION_SIZE 1680u
+#elif UINTPTR_MAX == UINT32_MAX
+# define TEST_API3_TEXT_INPUT_OFFSET 518720u
+# define TEST_API3_TEXT_AREA_OFFSET 518904u
+# define TEST_API3_FRAME_STORAGE_SIZE 639168u
+# define TEST_API3_LABELS_SIZE 504u
+# define TEST_API3_STATE_SIZE 15196u
+# define TEST_API3_INPUT_SIZE 176u
+# define TEST_API3_PROJECTION_LABELS_OFFSET 64u
+# define TEST_API3_PROJECTION_PROGRESS_OFFSET 568u
+# define TEST_API3_PROJECTION_SETTINGS_OFFSET 648u
+# define TEST_API3_PROJECTION_TOC_OFFSET 680u
+# define TEST_API3_PROJECTION_FIND_OFFSET 720u
+# define TEST_API3_PROJECTION_RIGHT_OFFSET 784u
+# define TEST_API3_PROJECTION_SELECTION_OFFSET 864u
+# define TEST_API3_PROJECTION_SIZE 960u
+#else
+# error Readerview0 tests have no frozen API 3 ABI for this pointer width
+#endif
 
 static int failures;
 
@@ -324,6 +359,16 @@ find_signal_for_source(const ReaderViewFrameStorage *storage, UI0ID source_id)
   for (index = 0; index < READER_VIEW_SIGNAL_CAP; ++index)
     if (storage->signal_records[index].id == source_id)
       return storage->signal_records + index;
+  return 0;
+}
+
+static const UI0TextInputRecord *
+find_text_input_record(const ReaderViewFrameStorage *storage, UI0ID source_id)
+{
+  UI0S32 index;
+  for (index = 0; index < READER_VIEW_TEXT_INPUT_CAP; ++index)
+    if (storage->api4_text_input_records[index].id == source_id)
+      return storage->api4_text_input_records + index;
   return 0;
 }
 
@@ -913,6 +958,870 @@ test_progress_u64_scaling(const UI0ResolvedTheme *theme)
 }
 
 static void
+test_direct_page_number(const UI0ResolvedTheme *theme)
+{
+  static ReaderViewState state;
+  static ReaderViewFrameStorage storage;
+  ReaderViewLayoutInput layout_input;
+  ReaderViewLayout layout;
+  ReaderViewProjection projection = minimal_projection();
+  ReaderViewInput frame_input;
+  ReaderViewBuildInput build_input;
+  ReaderViewFrame frame;
+  ReaderViewCodepointAdvance advances[127];
+  const ReaderViewSemanticNode *trigger;
+  const ReaderViewSemanticNode *dialog;
+  const ReaderViewSemanticNode *input_node;
+  const ReaderViewSemanticNode *commit;
+  const ReaderViewSemanticNode *validation;
+  const ReaderViewSemanticNode *find_input;
+  const ReaderViewAction *action;
+  const UI0TextInputRecord *page_record;
+  const UI0TextInputRecord *find_record;
+  char paste_storage[64];
+  UI0S32 paste_length = 0;
+  UI0TextInputTransferBuffer paste_buffer;
+  char commit_storage[2];
+  UI0S32 commit_length = 0;
+  UI0TextInputTransferBuffer commit_buffer;
+  UI0ID trigger_id;
+  UI0ID input_id;
+  UI0ID commit_id;
+  UI0Rect trigger_rect;
+  UI0Rect input_rect;
+  UI0Rect commit_rect;
+  UI0S32 withdrawal_gate;
+  static const char *withdrawal_messages[] =
+  {
+    "withdrawing direct-page can-seek capability clears popup interaction",
+    "withdrawing direct-page page count clears popup interaction",
+    "withdrawing direct-page location count clears popup interaction",
+    "withdrawing progress visibility clears direct-page popup interaction",
+    "closing the document clears direct-page popup interaction",
+    "withdrawing direct-page feature clears popup interaction",
+  };
+
+  memset(&paste_buffer, 0, sizeof(paste_buffer));
+  paste_buffer.data = paste_storage;
+  paste_buffer.length = &paste_length;
+  paste_buffer.cap = (UI0S32)sizeof(paste_storage);
+  memset(&commit_buffer, 0, sizeof(commit_buffer));
+  commit_buffer.data = commit_storage;
+  commit_buffer.length = &commit_length;
+  commit_buffer.cap = (UI0S32)sizeof(commit_storage);
+
+  projection.document_key = 702;
+  projection.features = ReaderViewFeature_Progress |
+                        ReaderViewFeature_Find;
+  projection.document_flags = ReaderViewDocument_Open;
+  projection.progress.location_count = 100;
+  projection.progress.location_index = 24;
+  projection.progress.page_count = 10;
+  projection.progress.page_index = 2;
+  projection.progress.can_seek = 1;
+  projection.progress.label.data = "3 of 10";
+  projection.progress.label.size = 7;
+
+  reader_view_state_reset_document(&state, projection.document_key);
+  state.left_panel = ReaderViewLeftPanel_Find;
+  memcpy(state.find_query, "find", 4);
+  state.find_query_length = 4;
+  state.find_input.caret = 4;
+  state.find_input.selection_anchor = 4;
+  memset(&layout_input, 0, sizeof(layout_input));
+  layout_input.bounds = ui0_rect(0, 0, 1400, 780);
+  layout_input.features = projection.features;
+  layout_input.document_flags = projection.document_flags;
+  check(reader_view_resolve_layout(&state, &layout_input, &layout),
+        "direct-page API3-compatible layout resolves");
+  memset(&frame_input, 0, sizeof(frame_input));
+  memset(&build_input, 0, sizeof(build_input));
+  build_input.frame_index = 1;
+  build_input.state = &state;
+  build_input.layout = &layout;
+  build_input.projection = &projection;
+  build_input.input = &frame_input;
+  build_input.theme = theme;
+  build_input.find_text_metrics = test_find_text_metrics(advances);
+
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page no-feature frame builds");
+  check(find_semantic_control_source(
+          &frame, ReaderViewSemanticControl_DirectPageTrigger, 0) == 0 &&
+        find_semantic_role(&frame, "3 of 10",
+                           ReaderViewSemantic_Status) != 0,
+        "absent direct-page feature preserves API3 footer semantics");
+  {
+    const ReaderViewSemanticNode *status = find_semantic_role(
+      &frame, "3 of 10", ReaderViewSemantic_Status);
+    UI0Rect status_rect = status ? status->rect : ui0_rect(0, 0, 0, 0);
+    frame_input.ui = ui0_input_pointer(status_rect.x + status_rect.w / 2,
+                                       status_rect.y + status_rect.h / 2,
+                                       1, 1, 0);
+    build_input.frame_index += 1;
+    check(reader_view_build(&build_input, &storage, &frame),
+          "direct-page no-feature pointer press builds");
+    frame_input.ui = ui0_input_pointer(status_rect.x + status_rect.w / 2,
+                                       status_rect.y + status_rect.h / 2,
+                                       0, 0, 1);
+    build_input.frame_index += 1;
+    check(reader_view_build(&build_input, &storage, &frame) &&
+          state.popup == ReaderViewPopup_None && frame.action_count == 0,
+          "API3 footer remains inert without the appended feature");
+  }
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  projection.features |= ReaderViewFeature_DirectPageNumber;
+  layout_input.features = projection.features;
+  projection.progress.page_count = 0;
+  projection.progress.page_index = 0;
+  check(reader_view_resolve_layout(&state, &layout_input, &layout),
+        "zero-page direct-page layout resolves");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        find_semantic_control_source(
+          &frame, ReaderViewSemanticControl_DirectPageTrigger, 0) == 0,
+        "zero page count never publishes a direct-page trigger");
+
+  projection.progress.page_count = 10;
+  projection.progress.page_index = 2;
+  projection.progress.can_seek = 0;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        find_semantic_control_source(
+          &frame, ReaderViewSemanticControl_DirectPageTrigger, 0) == 0,
+        "disabled seek capability never publishes a direct-page trigger");
+
+  projection.progress.can_seek = 1;
+  projection.document_flags = 0;
+  layout_input.document_flags = projection.document_flags;
+  check(reader_view_resolve_layout(&state, &layout_input, &layout),
+        "closed-document direct-page layout resolves");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        find_semantic_control_source(
+          &frame, ReaderViewSemanticControl_DirectPageTrigger, 0) == 0,
+        "closed document never publishes a direct-page trigger");
+
+  projection.document_flags = ReaderViewDocument_Open;
+  layout_input.document_flags = projection.document_flags;
+  check(reader_view_resolve_layout(&state, &layout_input, &layout),
+        "enabled direct-page layout resolves");
+  memset(&frame_input, 0, sizeof(frame_input));
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "enabled direct-page seed builds");
+  trigger = find_semantic_control_source(
+    &frame, ReaderViewSemanticControl_DirectPageTrigger, 0);
+  trigger_id = trigger ? trigger->id : 0;
+  trigger_rect = trigger ? trigger->rect : ui0_rect(0, 0, 0, 0);
+  check(trigger != 0 && trigger->role == ReaderViewSemantic_Button &&
+        trigger->value.size == 0 &&
+        find_semantic_control_source(
+          &frame, ReaderViewSemanticControl_Progress, 0) != 0 &&
+        rect_equal(trigger->rect,
+                   find_semantic_control_source(
+                     &frame, ReaderViewSemanticControl_Progress, 0)->rect) == 0,
+        "enabled direct-page footer publishes a distinct button identity");
+  check(trigger_id != 0 && reader_view_accessibility_invoke(&state, trigger_id),
+        "direct-page trigger accepts accessibility invocation");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.popup == ReaderViewPopup_DirectPageNumber,
+        "direct-page accessibility invoke opens bounded popup state");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page popup frame builds");
+  dialog = find_semantic_role(&frame, "Page number",
+                              ReaderViewSemantic_Dialog);
+  input_node = find_semantic_control_source(
+    &frame, ReaderViewSemanticControl_DirectPageInput, 0);
+  commit = find_semantic_control_source(
+    &frame, ReaderViewSemanticControl_DirectPageCommit, 0);
+  find_input = find_semantic_control_source(
+    &frame, ReaderViewSemanticControl_FindInput, 0);
+  input_id = input_node ? input_node->id : 0;
+  commit_id = commit ? commit->id : 0;
+  input_rect = input_node ? input_node->rect : ui0_rect(0, 0, 0, 0);
+  page_record = find_text_input_record(&storage, input_id);
+  find_record = find_input ?
+    find_text_input_record(&storage, find_input->id) : 0;
+  check(dialog != 0 && dialog->rect.w <= 320 && dialog->rect.h <= 178 &&
+        dialog->rect.x >= layout.bounds.x &&
+        dialog->rect.y >= layout.bounds.y &&
+        dialog->rect.x + dialog->rect.w <=
+          layout.bounds.x + layout.bounds.w &&
+        dialog->rect.y + dialog->rect.h <=
+          layout.bounds.y + layout.bounds.h,
+        "direct-page popup geometry is bounded inside the reader");
+  check(dialog != 0 && input_node != 0 &&
+        find_draw_index_for_source(
+          &frame, UI0DrawOp_ControlFill, dialog->id) >= 0 &&
+        find_draw_index_for_source(
+          &frame, UI0DrawOp_ControlFill, input_node->id) >
+        find_draw_index_for_source(
+          &frame, UI0DrawOp_ControlFill, dialog->id),
+        "direct-page text input paints above its popup surface");
+  check(input_node != 0 && commit != 0 &&
+        input_node->role == ReaderViewSemantic_TextBox &&
+        input_node->range_min == 1 && input_node->range_max == 10 &&
+        input_node->range_value == 3 && text_equal(input_node->value, "3") &&
+        state.focus_id == input_id && state.focus_visible,
+        "direct-page popup exposes one-based focused input semantics");
+  check(page_record != 0 && find_record != 0 &&
+        page_record->id != find_record->id &&
+        state.direct_page_input.history == &state.direct_page_history &&
+        state.find_input.history == &state.find_history &&
+        state.direct_page_input.history != state.find_input.history &&
+        text_equal(reader_view_find_query(&state), "find"),
+        "direct-page and Find inputs coexist with independent bounded history");
+
+  frame_input.direct_page_text.text = "7";
+  frame_input.direct_page_text.text_len = 1;
+  frame_input.find_text.text = "X";
+  frame_input.find_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 1 &&
+        memcmp(state.direct_page_draft, "7", 1) == 0 &&
+        text_equal(reader_view_find_query(&state), "find") &&
+        frame.action_count == 0,
+        "direct-page editing replaces its selected draft without editing Find");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.commit_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page Enter commit builds");
+  action = find_action(&frame, ReaderViewAction_SeekLocation);
+  check(action != 0 && action->value == 6 && frame.action_count == 1 &&
+        state.popup == ReaderViewPopup_None &&
+        state.focus_id == trigger_id && state.focus_visible &&
+        state.direct_page_draft_length == 0 &&
+        state.direct_page_history.edit_count == 0,
+        "one-based page seven seeks, restores focus, and resets bounded edit state");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  check(reader_view_accessibility_invoke(&state, trigger_id),
+        "direct-page click-away scenario opens through accessibility");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page click-away open build");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page click-away visible build");
+  frame_input.ui = ui0_input_pointer(layout.bounds.x, layout.bounds.y,
+                                     1, 1, 0);
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.popup == ReaderViewPopup_None &&
+        state.direct_page_draft_length == 0 &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_None &&
+        state.focus_id == trigger_id && frame.action_count == 0,
+        "direct-page click-away cancels and restores the exact trigger");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.ui = ui0_input_pointer(trigger_rect.x + trigger_rect.w / 2,
+                                     trigger_rect.y + trigger_rect.h / 2,
+                                     1, 1, 0);
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page pointer press builds");
+  frame_input.ui = ui0_input_pointer(trigger_rect.x + trigger_rect.w / 2,
+                                     trigger_rect.y + trigger_rect.h / 2,
+                                     0, 0, 1);
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.popup == ReaderViewPopup_DirectPageNumber,
+        "direct-page footer supports pointer activation");
+  memset(&frame_input, 0, sizeof(frame_input));
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page pointer popup builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.escape_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.popup == ReaderViewPopup_None &&
+        state.focus_id == trigger_id && state.focus_visible &&
+        state.direct_page_draft_length == 0 && frame.action_count == 0,
+        "direct-page Escape cancels with deterministic visible trigger focus");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  check(reader_view_accessibility_invoke(&state, trigger_id),
+        "direct-page invalid-input scenario opens");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page invalid-input open build");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page invalid-input visible build");
+  {
+    UI0U64 history_count = state.direct_page_history.edit_count;
+    state.focus_id = commit_id;
+    state.focus_visible = 1;
+    frame_input.ui = ui0_input_pointer(input_rect.x + input_rect.w / 2,
+                                       input_rect.y + input_rect.h / 2,
+                                       1, 1, 0);
+    frame_input.direct_page_text.text = "10000000000000000000";
+    frame_input.direct_page_text.text_len = 20;
+    build_input.frame_index += 1;
+    check(reader_view_build(&build_input, &storage, &frame) &&
+          state.focus_id == input_id &&
+          state.direct_page_draft_length == 1 &&
+          state.direct_page_draft[0] == '3' &&
+          state.direct_page_history.edit_count == history_count &&
+          frame.action_count == 0 &&
+          state.direct_page_validation ==
+            ReaderViewDirectPageValidation_Overflow,
+          "pointer press cannot partially insert exact-capacity frame text");
+  }
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.commit_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 1 &&
+        state.direct_page_draft[0] == '3' &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_Overflow &&
+        find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+        "pointer-collapse text rejection persists and cannot commit stale draft");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  frame_input.direct_page_text.text = "4";
+  frame_input.direct_page_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 1 &&
+        state.direct_page_draft[0] == '4' &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_None,
+        "real valid text edit clears pointer-collapse rejection");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "pointer-collapse paste selection fixture builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  memcpy(paste_storage, "10000000000000000000", 20);
+  paste_storage[20] = 0;
+  paste_length = 20;
+  {
+    UI0U64 history_count = state.direct_page_history.edit_count;
+    state.hot_id = input_id;
+    state.active_id = input_id;
+    state.direct_page_input.pointer_press_click_count = 1;
+    frame_input.ui = ui0_input_pointer(input_rect.x + 1,
+                                       input_rect.y + input_rect.h / 2,
+                                       1, 0, 0);
+    frame_input.direct_page_text.paste_pressed = 1;
+    frame_input.direct_page_text.transfer_buffer = &paste_buffer;
+    build_input.frame_index += 1;
+    check(reader_view_build(&build_input, &storage, &frame) &&
+          state.direct_page_draft_length == 1 &&
+          state.direct_page_draft[0] == '4' &&
+          state.direct_page_history.edit_count == history_count &&
+          frame.action_count == 0 &&
+          state.direct_page_validation ==
+            ReaderViewDirectPageValidation_Overflow,
+          "pointer drag cannot partially insert exact-capacity paste");
+  }
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.commit_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 1 &&
+        state.direct_page_draft[0] == '4' &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_Overflow &&
+        find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+        "pointer-collapse paste rejection persists without a stale commit");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  frame_input.direct_page_text.text = "5";
+  frame_input.direct_page_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 1 &&
+        state.direct_page_draft[0] == '5' &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_None,
+        "real valid edit clears pointer-collapse paste rejection");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  frame_input.direct_page_text.text = "0";
+  frame_input.direct_page_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page zero edit builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.commit_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page zero commit builds");
+  validation = find_semantic_control_source(
+    &frame, ReaderViewSemanticControl_DirectPageValidation, 0);
+  check(state.popup == ReaderViewPopup_DirectPageNumber &&
+        state.direct_page_validation ==
+          ReaderViewDirectPageValidation_OutOfRange &&
+        validation != 0 && text_equal(validation->name,
+                                      "Page number is out of range") &&
+        find_action(&frame, ReaderViewAction_SeekLocation) == 0 &&
+        state.focus_id == input_id && state.focus_visible,
+        "out-of-range page remains open with explicit validation");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page overflow select-all builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.text = "18446744073709551616";
+  frame_input.direct_page_text.text_len = 20;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 20,
+        "direct-page accepts the bounded twenty-digit overflow fixture");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.commit_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page overflow commit builds");
+  validation = find_semantic_control_source(
+    &frame, ReaderViewSemanticControl_DirectPageValidation, 0);
+  check(state.popup == ReaderViewPopup_DirectPageNumber &&
+        state.direct_page_validation ==
+          ReaderViewDirectPageValidation_Overflow &&
+        validation != 0 && text_equal(validation->name,
+                                      "Page number is too large") &&
+        find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+        "uint64 overflow remains open with a distinct validation state");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.text = "9";
+  frame_input.direct_page_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.popup == ReaderViewPopup_DirectPageNumber &&
+        state.direct_page_draft_length == 20 &&
+        state.direct_page_validation ==
+          ReaderViewDirectPageValidation_Overflow &&
+        find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+        "over-cap decimal input is rejected without committing stale text");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page transactional fixture select-all builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.text = "3";
+  frame_input.direct_page_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 1 &&
+        state.direct_page_draft[0] == '3' &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_None,
+        "direct-page valid edit recovers from an overflow validation");
+  {
+    UI0U64 history_count = state.direct_page_history.edit_count;
+    memset(&frame_input, 0, sizeof(frame_input));
+    frame_input.direct_page_text.select_all = 1;
+    frame_input.direct_page_text.text = "100000000000000000000";
+    frame_input.direct_page_text.text_len = INT32_MAX;
+    frame_input.direct_page_text.commit_pressed = 1;
+    build_input.frame_index += 1;
+    check(reader_view_build(&build_input, &storage, &frame) &&
+          state.popup == ReaderViewPopup_DirectPageNumber &&
+          state.direct_page_draft_length == 1 &&
+          state.direct_page_draft[0] == '3' &&
+          state.direct_page_history.edit_count == history_count &&
+          state.direct_page_validation ==
+            ReaderViewDirectPageValidation_Overflow &&
+          find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+          "oversized frame text is inspected boundedly and rejected atomically");
+  }
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.commit_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.popup == ReaderViewPopup_DirectPageNumber &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_Overflow &&
+        find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+        "rejected over-cap text cannot commit its unchanged prior draft later");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  frame_input.direct_page_text.text = "4";
+  frame_input.direct_page_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 1 &&
+        state.direct_page_draft[0] == '4' &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_None,
+        "valid frame text clears a persistent capacity rejection");
+  memcpy(paste_storage, "100000000000000000000", 21);
+  paste_storage[21] = 0;
+  paste_length = 21;
+  {
+    UI0U64 history_count = state.direct_page_history.edit_count;
+    memset(&frame_input, 0, sizeof(frame_input));
+    frame_input.direct_page_text.select_all = 1;
+    frame_input.direct_page_text.paste_pressed = 1;
+    frame_input.direct_page_text.transfer_buffer = &paste_buffer;
+    build_input.frame_index += 1;
+    check(reader_view_build(&build_input, &storage, &frame) &&
+          state.direct_page_draft_length == 1 &&
+          state.direct_page_draft[0] == '4' &&
+          state.direct_page_history.edit_count == history_count &&
+          state.direct_page_validation ==
+            ReaderViewDirectPageValidation_Overflow &&
+          find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+          "over-cap paste is selection-aware and rejected atomically");
+  }
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page invalid-decimal select-all builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.text = "abc";
+  frame_input.direct_page_text.text_len = 3;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page invalid-decimal edit builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.commit_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page invalid-decimal commit builds");
+  check(state.popup == ReaderViewPopup_DirectPageNumber &&
+        state.direct_page_validation ==
+          ReaderViewDirectPageValidation_InvalidDecimal &&
+        find_semantic_control_source(
+          &frame, ReaderViewSemanticControl_DirectPageValidation, 0) != 0 &&
+        find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+        "non-decimal page remains open with clear validation");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page empty select-all builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.backspace_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 0,
+        "direct-page empty edit builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.commit_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.popup == ReaderViewPopup_DirectPageNumber &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_Empty &&
+        find_semantic_control_source(
+          &frame, ReaderViewSemanticControl_DirectPageValidation, 0) != 0 &&
+        find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+        "empty page remains open with explicit validation");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.select_all = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page valid recovery select-all builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.text = "10";
+  frame_input.direct_page_text.text_len = 2;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_validation == ReaderViewDirectPageValidation_None &&
+        find_semantic_control_source(
+          &frame, ReaderViewSemanticControl_DirectPageValidation, 0) == 0,
+        "valid direct-page edit clears prior validation immediately");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.commit_pressed = 1;
+  frame_input.direct_page_text.commit_buffer = &commit_buffer;
+  build_input.frame_index += 1;
+  check(!reader_view_build(&build_input, &storage, &frame) &&
+        (frame.error_flags & ReaderViewFrameError_TextCapacity) != 0 &&
+        state.popup == ReaderViewPopup_DirectPageNumber &&
+        find_action(&frame, ReaderViewAction_SeekLocation) == 0,
+        "truncated text transfer fails explicitly without closing the popup");
+  commit = find_semantic_control_source(
+    &frame, ReaderViewSemanticControl_DirectPageCommit, 0);
+  check(commit != 0 && reader_view_accessibility_invoke(&state, commit->id),
+        "direct-page Go to accepts accessibility invocation");
+  memset(&frame_input, 0, sizeof(frame_input));
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page accessibility commit builds");
+  action = find_action(&frame, ReaderViewAction_SeekLocation);
+  check(action != 0 && action->value == 9 && frame.action_count == 1 &&
+        state.popup == ReaderViewPopup_None &&
+        state.focus_id == trigger_id && state.focus_visible,
+        "direct-page accessibility commit emits zero-based page ten");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  check(reader_view_accessibility_invoke(&state, trigger_id),
+        "direct-page keyboard-button scenario opens");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page keyboard-button open build");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page keyboard-button visible build");
+  frame_input.direct_page_text.text = "4";
+  frame_input.direct_page_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page keyboard-button edit builds");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.ui = ui0_input_keyboard(0, 0, 1);
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.focus_id == commit_id && state.focus_visible,
+        "Shift-Tab remains contained and wraps from page input to Go to");
+  frame_input.ui = ui0_input_keyboard(0, 1, 0);
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.focus_id == input_id && state.focus_visible,
+        "forward traversal wraps from Go to back to the page input");
+  frame_input.ui = ui0_input_keyboard(0, 1, 0);
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.focus_id == commit_id && state.focus_visible,
+        "Tab remains contained and moves from page input to Go to");
+  frame_input.ui = ui0_input_keyboard(1, 0, 0);
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page keyboard Go to activation builds");
+  action = find_action(&frame, ReaderViewAction_SeekLocation);
+  check(action != 0 && action->value == 3 &&
+        state.popup == ReaderViewPopup_None && state.focus_id == trigger_id,
+        "keyboard Go to emits zero-based page four and restores trigger");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  check(reader_view_accessibility_invoke(&state, trigger_id),
+        "direct-page pointer Go-to scenario opens");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page pointer Go-to open build");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page pointer Go-to visible build");
+  frame_input.direct_page_text.text = "5";
+  frame_input.direct_page_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page pointer Go-to edit builds");
+  commit = find_semantic_control_source(
+    &frame, ReaderViewSemanticControl_DirectPageCommit, 0);
+  commit_rect = commit ? commit->rect : ui0_rect(0, 0, 0, 0);
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.ui = ui0_input_pointer(commit_rect.x + commit_rect.w / 2,
+                                     commit_rect.y + commit_rect.h / 2,
+                                     1, 1, 0);
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page pointer Go-to press builds");
+  frame_input.ui = ui0_input_pointer(commit_rect.x + commit_rect.w / 2,
+                                     commit_rect.y + commit_rect.h / 2,
+                                     0, 0, 1);
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page pointer Go-to release builds");
+  action = find_action(&frame, ReaderViewAction_SeekLocation);
+  check(commit != 0 && commit_rect.w > 0 && commit_rect.h > 0,
+        "pointer Go to exposes a nonempty semantic hit target");
+  check(action != 0 && action->value == 4 && frame.action_count == 1,
+        "pointer Go to emits zero-based page five exactly once");
+  check(state.popup == ReaderViewPopup_None &&
+        state.focus_id == trigger_id,
+        "pointer Go to closes and restores the exact footer trigger");
+  check(state.direct_page_draft_length == 0 &&
+        state.direct_page_history.edit_count == 0,
+        "pointer Go to resets bounded edit state");
+
+  memset(&frame_input, 0, sizeof(frame_input));
+  check(reader_view_accessibility_invoke(&state, trigger_id),
+        "direct-page corrupt-state scenario opens");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page corrupt-state open build");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page corrupt-state visible build");
+  state.direct_page_draft_length = INT32_MIN;
+  state.direct_page_input.caret = INT32_MIN;
+  state.direct_page_input.selection_anchor = INT32_MAX;
+  state.direct_page_input.scroll_x = INT32_MIN;
+  state.direct_page_input.history = 0;
+  state.direct_page_history.edit_count = UINT64_MAX;
+  frame_input.direct_page_text.text = "5";
+  frame_input.direct_page_text.text_len = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 1 &&
+        state.direct_page_draft[0] == '5' &&
+        state.direct_page_input.caret == 1 &&
+        state.direct_page_input.selection_anchor == 1 &&
+        state.direct_page_input.scroll_x >= 0 &&
+        state.direct_page_input.history == &state.direct_page_history &&
+        state.direct_page_history.edits ==
+          state.direct_page_history_edits &&
+        state.direct_page_history.text_storage ==
+          state.direct_page_history_text &&
+        state.direct_page_history.scratch_storage ==
+          state.direct_page_history_scratch &&
+        state.direct_page_history.edit_count <=
+          READER_VIEW_DIRECT_PAGE_HISTORY_EDIT_CAP,
+        "negative direct-page state is normalized before bounded editing");
+  memcpy(state.direct_page_draft, "18446744073709551615", 20);
+  state.direct_page_draft_length = INT32_MAX;
+  state.direct_page_input.caret = INT32_MAX;
+  state.direct_page_input.selection_anchor = INT32_MIN;
+  state.direct_page_input.scroll_x = INT32_MIN;
+  state.direct_page_history.scratch_size = UINT64_MAX;
+  memset(&frame_input, 0, sizeof(frame_input));
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 20 &&
+        state.direct_page_draft[20] == 0 &&
+        state.direct_page_input.caret == 20 &&
+        state.direct_page_input.selection_anchor == 0 &&
+        state.direct_page_input.scroll_x >= 0 &&
+        state.direct_page_history.scratch_size == 0 &&
+        state.direct_page_history.edit_count == 0,
+        "oversized direct-page state is clamped and corrupt history reset");
+  memset(state.direct_page_history_edits, 0,
+         sizeof(state.direct_page_history_edits));
+  state.direct_page_history.edit_count = 1;
+  state.direct_page_history.edit_index = 1;
+  state.direct_page_history.text_size = 1;
+  state.direct_page_history_edits[0].payload_offset = UINT64_MAX;
+  state.direct_page_history_edits[0].payload_size = 1;
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.direct_page_text.undo_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 20 &&
+        memcmp(state.direct_page_draft, "18446744073709551615", 20) == 0 &&
+        state.direct_page_history.edit_count == 0 &&
+        state.direct_page_history.edit_index == 0,
+        "corrupt direct-page edit payload is reset before undo traversal");
+  memset(&frame_input, 0, sizeof(frame_input));
+  frame_input.escape_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.popup == ReaderViewPopup_None &&
+        state.direct_page_draft_length == 0,
+        "normalized corrupt-state fixture cancels cleanly");
+
+  projection.progress.page_count = UINT64_MAX;
+  projection.progress.page_index = UINT64_MAX - 1ull;
+  projection.progress.label.data = "Last page";
+  projection.progress.label.size = 9;
+  memset(&frame_input, 0, sizeof(frame_input));
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page uint64 endpoint seed builds");
+  check(reader_view_accessibility_invoke(&state, trigger_id),
+        "direct-page uint64 endpoint opens");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page uint64 endpoint open build");
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame) &&
+        state.direct_page_draft_length == 20 &&
+        memcmp(state.direct_page_draft, "18446744073709551615", 20) == 0,
+        "direct-page formats the full one-based uint64 endpoint exactly");
+  frame_input.direct_page_text.commit_pressed = 1;
+  build_input.frame_index += 1;
+  check(reader_view_build(&build_input, &storage, &frame),
+        "direct-page uint64 endpoint commit builds");
+  action = find_action(&frame, ReaderViewAction_SeekLocation);
+  check(action != 0 && action->value == UINT64_MAX - 1ull &&
+        state.popup == ReaderViewPopup_None,
+        "direct-page uint64 endpoint emits the exact zero-based page");
+  projection.progress.page_count = 10;
+  projection.progress.page_index = 2;
+  projection.progress.label.data = "3 of 10";
+  projection.progress.label.size = 7;
+
+  for (withdrawal_gate = 0; withdrawal_gate < 6; ++withdrawal_gate)
+  {
+    projection.features = ReaderViewFeature_Progress |
+                          ReaderViewFeature_Find |
+                          ReaderViewFeature_DirectPageNumber;
+    projection.document_flags = ReaderViewDocument_Open;
+    projection.progress.location_count = 100;
+    projection.progress.location_index = 24;
+    projection.progress.page_count = 10;
+    projection.progress.page_index = 2;
+    projection.progress.can_seek = 1;
+    layout_input.features = projection.features;
+    layout_input.document_flags = projection.document_flags;
+    check(reader_view_resolve_layout(&state, &layout_input, &layout),
+          "direct-page withdrawal baseline layout resolves");
+    memset(&frame_input, 0, sizeof(frame_input));
+    build_input.frame_index += 1;
+    check(reader_view_build(&build_input, &storage, &frame),
+          "direct-page withdrawal baseline builds");
+    check(reader_view_accessibility_invoke(&state, trigger_id),
+          "direct-page withdrawal scenario opens");
+    build_input.frame_index += 1;
+    check(reader_view_build(&build_input, &storage, &frame) &&
+          state.popup == ReaderViewPopup_DirectPageNumber &&
+          state.direct_page_draft_length > 0,
+          "direct-page withdrawal open build seeds bounded state");
+    state.hot_id = input_id;
+    state.active_id = commit_id;
+    state.pending_accessibility_focus_id = input_id;
+    state.pending_accessibility_invoke_id = commit_id;
+    switch (withdrawal_gate)
+    {
+      case 0:
+        projection.progress.can_seek = 0;
+        break;
+      case 1:
+        projection.progress.page_count = 0;
+        projection.progress.page_index = 0;
+        break;
+      case 2:
+        projection.progress.location_count = 0;
+        projection.progress.location_index = 0;
+        break;
+      case 3:
+        projection.features &= ~ReaderViewFeature_Progress;
+        break;
+      case 4:
+        projection.document_flags = 0;
+        break;
+      default:
+        projection.features &= ~ReaderViewFeature_DirectPageNumber;
+        break;
+    }
+    layout_input.features = projection.features;
+    layout_input.document_flags = projection.document_flags;
+    check(reader_view_resolve_layout(&state, &layout_input, &layout),
+          "direct-page withdrawn-owner layout resolves");
+    build_input.frame_index += 1;
+    check(reader_view_build(&build_input, &storage, &frame) &&
+          state.popup == ReaderViewPopup_None && state.focus_id == 0 &&
+          state.hot_id == 0 && state.active_id == 0 &&
+          state.pending_accessibility_focus_id == 0 &&
+          state.pending_accessibility_invoke_id == 0 &&
+          state.direct_page_draft_length == 0 &&
+          state.direct_page_validation == ReaderViewDirectPageValidation_None &&
+          state.direct_page_history.edit_count == 0 &&
+          frame.action_count == 0 &&
+          find_semantic_control_source(
+            &frame, ReaderViewSemanticControl_DirectPageTrigger, 0) == 0,
+          withdrawal_messages[withdrawal_gate]);
+  }
+}
+
+static void
 test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
 {
   static ReaderViewState state;
@@ -1345,7 +2254,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
   node = find_semantic_control_source(
     &frame, ReaderViewSemanticControl_FindInput, 0);
   find_input_id = node ? node->id : 0;
-  input_record = storage.text_input_records;
+  input_record = storage.api4_text_input_records;
   caret = node ? find_draw_for_source(&frame, UI0DrawOp_TextCaret,
                                        node->id) : 0;
   check(node != 0 && rect_equal(node->rect, ui0_rect(104, 104, 308, 34)) &&
@@ -1390,7 +2299,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
         "Find first hidden caret frame builds");
   node = find_semantic_control_source(
     &frame, ReaderViewSemanticControl_FindInput, 0);
-  input_record = storage.text_input_records;
+  input_record = storage.api4_text_input_records;
   check(node != 0 &&
         (input_record->state & UI0TextInputState_Focused) != 0 &&
         (input_record->state &
@@ -1411,7 +2320,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
         "Find unfocused placeholder frame builds");
   node = find_semantic_control_source(
     &frame, ReaderViewSemanticControl_FindInput, 0);
-  input_record = storage.text_input_records;
+  input_record = storage.api4_text_input_records;
   binding = node ? find_text_binding(&frame, node->id) : 0;
   command = node ? find_draw_for_source(&frame, UI0DrawOp_Text,
                                         node->id) : 0;
@@ -1448,7 +2357,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
         "Find input refocus frame builds");
   node = find_semantic_control_source(
     &frame, ReaderViewSemanticControl_FindInput, 0);
-  input_record = storage.text_input_records;
+  input_record = storage.api4_text_input_records;
   check(node != 0 &&
         (input_record->state & UI0TextInputState_Focused) != 0 &&
         (input_record->state &
@@ -1482,7 +2391,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
         rect_equal(border->rect, ui0_rect(104, 104, 274, 34)),
         "Find preserves the 308px semantic input while painting the frozen "
         "274px field");
-  input_record = storage.text_input_records;
+  input_record = storage.api4_text_input_records;
   command = node ? find_draw_for_source(&frame, UI0DrawOp_Text,
                                         node->id) : 0;
   check(input_record->id == find_input_id &&
@@ -1501,7 +2410,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
   build_input.frame_index += 1;
   check(reader_view_build(&build_input, &storage, &frame),
         "Find focused selection frame builds");
-  input_record = storage.text_input_records;
+  input_record = storage.api4_text_input_records;
   check((input_record->state & UI0TextInputState_Focused) != 0 &&
         (input_record->state & UI0TextInputState_HasSelection) != 0 &&
         input_record->caret == 5 &&
@@ -1523,7 +2432,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
   build_input.frame_index += 1;
   check(reader_view_build(&build_input, &storage, &frame),
         "Find pointer caret press frame builds");
-  input_record = storage.text_input_records;
+  input_record = storage.api4_text_input_records;
   check(state.find_input.caret == 2 &&
         state.find_input.selection_anchor == 2 &&
         input_record->caret == 2 &&
@@ -1553,7 +2462,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
           "Find variable-width system-metric frame builds");
     node = find_semantic_control_source(
       &frame, ReaderViewSemanticControl_FindInput, 0);
-    input_record = storage.text_input_records;
+    input_record = storage.api4_text_input_records;
     command = node ? find_draw_for_source(&frame, UI0DrawOp_Text,
                                            node->id) : 0;
     check(metric_width != metric_len * 8 &&
@@ -1577,7 +2486,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
     build_input.frame_index += 1;
     check(reader_view_build(&build_input, &storage, &frame),
           "Find missing-codepoint fallback frame builds");
-    input_record = storage.text_input_records;
+    input_record = storage.api4_text_input_records;
     check(input_record->full_text_width ==
             build_input.find_text_metrics.fallback_advance &&
           rect_equal(input_record->caret_rect,
@@ -1629,7 +2538,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
           "Find physical clear release builds");
   }
   action = find_action(&frame, ReaderViewAction_FindChanged);
-  input_record = storage.text_input_records;
+  input_record = storage.api4_text_input_records;
   binding = find_input_id ? find_text_binding(&frame, find_input_id) : 0;
   check(state.find_query_length == 0 && action != 0 &&
         frame.action_count == 1 && state.focus_id == find_input_id &&
@@ -1662,7 +2571,7 @@ test_reference_panels_and_disabled_gutter(const UI0ResolvedTheme *theme)
         "Find accessibility clear frame builds");
   node = find_semantic_control_source(
     &frame, ReaderViewSemanticControl_FindInput, 0);
-  input_record = storage.text_input_records;
+  input_record = storage.api4_text_input_records;
   check(state.find_query_length == 0 && node != 0 &&
         state.focus_id == node->id && state.focus_visible &&
         node->value.size == 0 &&
@@ -6056,16 +6965,72 @@ main(void)
   ReaderViewContentGeometry geometry;
   ReaderViewContentGeometry geometry_repeat;
 
-  check(READERVIEW0_API_VERSION == 3,
+  check(READERVIEW0_API_VERSION == 4,
         "public API version");
   check(READERVIEW0_VERSION_MAJOR == 0 &&
-        READERVIEW0_VERSION_MINOR == 3 &&
+        READERVIEW0_VERSION_MINOR == 4 &&
         READERVIEW0_VERSION_PATCH == 0 &&
-        strcmp(READERVIEW0_VERSION_STRING, "0.3.0-dev") == 0,
+        strcmp(READERVIEW0_VERSION_STRING, "0.4.0-dev") == 0,
         "public package version");
   check(READERVIEW0_UI0_REQUIRED_API_VERSION == 91 &&
         UI0_API_VERSION == 91,
         "exact UI0 API version");
+  check(READER_VIEW_DIRECT_PAGE_DRAFT_CAP == 21 &&
+        READER_VIEW_API3_TEXT_INPUT_CAP == 1 &&
+        READER_VIEW_TEXT_INPUT_CAP == 2,
+        "API4 direct-page capacities");
+  check(sizeof(((ReaderViewFrameStorage *)0)->text_input_records) ==
+          sizeof(UI0TextInputRecord) &&
+        offsetof(ReaderViewFrameStorage, text_input_records) ==
+          TEST_API3_TEXT_INPUT_OFFSET &&
+        offsetof(ReaderViewFrameStorage, text_area_records) ==
+          TEST_API3_TEXT_AREA_OFFSET &&
+        offsetof(ReaderViewFrameStorage, api4_text_input_records) ==
+          TEST_API3_FRAME_STORAGE_SIZE &&
+        offsetof(ReaderViewFrameStorage, api4_text_input_records) ==
+          offsetof(ReaderViewFrameStorage, note_text_area_layout_rows) +
+            sizeof(((ReaderViewFrameStorage *)0)->note_text_area_layout_rows),
+        "API4 matches frozen API3 offsets and appends active records");
+  check(offsetof(ReaderViewLabels, page_number) == TEST_API3_LABELS_SIZE &&
+        offsetof(ReaderViewState, direct_page_input) == TEST_API3_STATE_SIZE &&
+        offsetof(ReaderViewInput, direct_page_text) == TEST_API3_INPUT_SIZE,
+        "API4 appends labels, state, and input after frozen API3 prefixes");
+  check(offsetof(ReaderViewProjection, labels) ==
+          TEST_API3_PROJECTION_LABELS_OFFSET &&
+        offsetof(ReaderViewProjection, progress) ==
+          TEST_API3_PROJECTION_PROGRESS_OFFSET +
+            5u * sizeof(ReaderViewText) &&
+        offsetof(ReaderViewProjection, settings) ==
+          TEST_API3_PROJECTION_SETTINGS_OFFSET +
+            5u * sizeof(ReaderViewText) &&
+        offsetof(ReaderViewProjection, toc) ==
+          TEST_API3_PROJECTION_TOC_OFFSET +
+            5u * sizeof(ReaderViewText) &&
+        offsetof(ReaderViewProjection, find) ==
+          TEST_API3_PROJECTION_FIND_OFFSET +
+            5u * sizeof(ReaderViewText) &&
+        offsetof(ReaderViewProjection, right) ==
+          TEST_API3_PROJECTION_RIGHT_OFFSET +
+            5u * sizeof(ReaderViewText) &&
+        offsetof(ReaderViewProjection, selection) ==
+          TEST_API3_PROJECTION_SELECTION_OFFSET +
+            5u * sizeof(ReaderViewText) &&
+        sizeof(ReaderViewProjection) ==
+          TEST_API3_PROJECTION_SIZE + 5u * sizeof(ReaderViewText),
+        "API4 projection shift is exactly the reviewed labels-tail growth");
+  check(ReaderViewPopup_RightFilter == 6 &&
+        ReaderViewPopup_DirectPageNumber == 7 &&
+        ReaderViewFeature_Export == (1ull << 13) &&
+        ReaderViewFeature_DirectPageNumber == (1ull << 14) &&
+        ReaderViewAction_CancelNote == 31 &&
+        ReaderViewSemantic_Status == 14 &&
+        ReaderViewSemantic_TextBox == 15 &&
+        ReaderViewSemanticControl_RightActionDelete == 34 &&
+        ReaderViewSemanticControl_DirectPageTrigger == 35 &&
+        ReaderViewSemanticControl_DirectPageValidation == 38 &&
+        ReaderViewFrameError_InvalidAttachment == (1u << 12) &&
+        ReaderViewFrameError_TextCapacity == (1u << 13),
+        "API4 appends public enum identities");
   check(READER_VIEW_REFERENCE_TOP_CHROME_HEIGHT == 56 &&
         READER_VIEW_REFERENCE_FOOTER_HEIGHT == 38 &&
         READER_VIEW_REFERENCE_LEFT_PANEL_WIDTH == 420 &&
@@ -6076,6 +7041,7 @@ main(void)
 
   test_zero_document_interaction(&theme);
   test_progress_u64_scaling(&theme);
+  test_direct_page_number(&theme);
   test_reference_panels_and_disabled_gutter(&theme);
   test_focus_root_and_refresh_lifecycle(&theme);
   test_open_panel_focus_boundaries(&theme);

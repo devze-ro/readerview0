@@ -8,6 +8,12 @@ pagination, persistence, rendering, accessibility adapters, and native
 application hosting to its consumers. It is currently used by
 [8vo](https://github.com/devze-ro/8vo) and re10.
 
+API 4 adds an opt-in, fixed-capacity direct page-number popup. Consumers that
+set `ReaderViewFeature_DirectPageNumber` receive a one-based page editor on the
+existing progress label and translate its returned zero-based
+`ReaderViewAction_SeekLocation` through their document engine. Consumers that
+omit the feature retain API 3 footer behavior.
+
 Readerview0 is under active development and is part of the same coding-agent
 experiment as 8vo. Its APIs are not stable and there is no packaged release.
 

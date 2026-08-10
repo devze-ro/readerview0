@@ -1,5 +1,126 @@
 #include <string.h>
 #include <stdint.h>
+#include <stddef.h>
+
+#if UINTPTR_MAX == UINT64_MAX
+# define RV_FROZEN_API3_TEXT_INPUT_OFFSET 523840u
+# define RV_FROZEN_API3_TEXT_AREA_OFFSET 524024u
+# define RV_FROZEN_API3_FRAME_STORAGE_SIZE 655808u
+# define RV_FROZEN_API3_LABELS_SIZE 1008u
+# define RV_FROZEN_API3_STATE_SIZE 15216u
+# define RV_FROZEN_API3_INPUT_SIZE 208u
+# define RV_FROZEN_API3_PROJECTION_LABELS_OFFSET 104u
+# define RV_FROZEN_API3_PROJECTION_PROGRESS_OFFSET 1112u
+# define RV_FROZEN_API3_PROJECTION_SETTINGS_OFFSET 1224u
+# define RV_FROZEN_API3_PROJECTION_TOC_OFFSET 1280u
+# define RV_FROZEN_API3_PROJECTION_FIND_OFFSET 1344u
+# define RV_FROZEN_API3_PROJECTION_RIGHT_OFFSET 1440u
+# define RV_FROZEN_API3_PROJECTION_SELECTION_OFFSET 1544u
+# define RV_FROZEN_API3_PROJECTION_SIZE 1680u
+#elif UINTPTR_MAX == UINT32_MAX
+# define RV_FROZEN_API3_TEXT_INPUT_OFFSET 518720u
+# define RV_FROZEN_API3_TEXT_AREA_OFFSET 518904u
+# define RV_FROZEN_API3_FRAME_STORAGE_SIZE 639168u
+# define RV_FROZEN_API3_LABELS_SIZE 504u
+# define RV_FROZEN_API3_STATE_SIZE 15196u
+# define RV_FROZEN_API3_INPUT_SIZE 176u
+# define RV_FROZEN_API3_PROJECTION_LABELS_OFFSET 64u
+# define RV_FROZEN_API3_PROJECTION_PROGRESS_OFFSET 568u
+# define RV_FROZEN_API3_PROJECTION_SETTINGS_OFFSET 648u
+# define RV_FROZEN_API3_PROJECTION_TOC_OFFSET 680u
+# define RV_FROZEN_API3_PROJECTION_FIND_OFFSET 720u
+# define RV_FROZEN_API3_PROJECTION_RIGHT_OFFSET 784u
+# define RV_FROZEN_API3_PROJECTION_SELECTION_OFFSET 864u
+# define RV_FROZEN_API3_PROJECTION_SIZE 960u
+#else
+# error Readerview0 has no frozen API 3 frame-storage ABI for this pointer width
+#endif
+
+_Static_assert(READER_VIEW_API3_TEXT_INPUT_CAP == 1,
+               "API 3 text-input member capacity changed");
+_Static_assert(
+  offsetof(ReaderViewFrameStorage, text_input_records) ==
+    RV_FROZEN_API3_TEXT_INPUT_OFFSET,
+  "API 3 text-input member offset changed");
+_Static_assert(
+  offsetof(ReaderViewFrameStorage, text_area_records) ==
+    RV_FROZEN_API3_TEXT_AREA_OFFSET,
+  "API 3 text-area member offset changed");
+_Static_assert(
+  sizeof(((ReaderViewFrameStorage *)0)->text_input_records) ==
+    sizeof(UI0TextInputRecord),
+  "API 3 text-input member size changed");
+_Static_assert(
+  offsetof(ReaderViewFrameStorage, text_area_records) ==
+    offsetof(ReaderViewFrameStorage, text_input_records) +
+      sizeof(((ReaderViewFrameStorage *)0)->text_input_records),
+  "API 3 frame-storage offsets changed after text_input_records");
+_Static_assert(
+  offsetof(ReaderViewFrameStorage, api4_text_input_records) ==
+    RV_FROZEN_API3_FRAME_STORAGE_SIZE &&
+  offsetof(ReaderViewFrameStorage, api4_text_input_records) ==
+    offsetof(ReaderViewFrameStorage, note_text_area_layout_rows) +
+      sizeof(((ReaderViewFrameStorage *)0)->note_text_area_layout_rows),
+  "API 4 text-input storage is not appended at the frozen API 3 prefix end");
+_Static_assert(offsetof(ReaderViewLabels, page_number) ==
+                 RV_FROZEN_API3_LABELS_SIZE,
+               "API 4 labels are not appended after the frozen API 3 ABI");
+_Static_assert(offsetof(ReaderViewState, direct_page_input) ==
+                 RV_FROZEN_API3_STATE_SIZE,
+               "API 4 state is not appended after the frozen API 3 ABI");
+_Static_assert(offsetof(ReaderViewInput, direct_page_text) ==
+                 RV_FROZEN_API3_INPUT_SIZE,
+               "API 4 input is not appended after the frozen API 3 ABI");
+/*
+ * Readerview0 is source-consumed and version-pinned. As in API 3, growing the
+ * embedded ReaderViewLabels tail intentionally shifts the later Projection
+ * suffix on rebuild; FrameStorage is the stricter frozen-offset exception.
+ */
+#define RV_API4_PROJECTION_LABEL_GROWTH (5u * sizeof(ReaderViewText))
+_Static_assert(offsetof(ReaderViewProjection, labels) ==
+                 RV_FROZEN_API3_PROJECTION_LABELS_OFFSET,
+               "API 3 projection label offset changed");
+_Static_assert(offsetof(ReaderViewProjection, progress) ==
+                 RV_FROZEN_API3_PROJECTION_PROGRESS_OFFSET +
+                   RV_API4_PROJECTION_LABEL_GROWTH &&
+               offsetof(ReaderViewProjection, settings) ==
+                 RV_FROZEN_API3_PROJECTION_SETTINGS_OFFSET +
+                   RV_API4_PROJECTION_LABEL_GROWTH &&
+               offsetof(ReaderViewProjection, toc) ==
+                 RV_FROZEN_API3_PROJECTION_TOC_OFFSET +
+                   RV_API4_PROJECTION_LABEL_GROWTH &&
+               offsetof(ReaderViewProjection, find) ==
+                 RV_FROZEN_API3_PROJECTION_FIND_OFFSET +
+                   RV_API4_PROJECTION_LABEL_GROWTH &&
+               offsetof(ReaderViewProjection, right) ==
+                 RV_FROZEN_API3_PROJECTION_RIGHT_OFFSET +
+                   RV_API4_PROJECTION_LABEL_GROWTH &&
+               offsetof(ReaderViewProjection, selection) ==
+                 RV_FROZEN_API3_PROJECTION_SELECTION_OFFSET +
+                   RV_API4_PROJECTION_LABEL_GROWTH &&
+               sizeof(ReaderViewProjection) ==
+                 RV_FROZEN_API3_PROJECTION_SIZE +
+                   RV_API4_PROJECTION_LABEL_GROWTH,
+               "API 4 projection suffix shift is not the reviewed label tail");
+#undef RV_API4_PROJECTION_LABEL_GROWTH
+_Static_assert(ReaderViewPopup_RightFilter == 6 &&
+               ReaderViewPopup_DirectPageNumber == 7,
+               "popup identities changed");
+_Static_assert(ReaderViewFeature_Export == (1ull << 13) &&
+               ReaderViewFeature_DirectPageNumber == (1ull << 14),
+               "feature identities changed");
+_Static_assert(ReaderViewAction_CancelNote == 31,
+               "API 3 action identities changed");
+_Static_assert(ReaderViewSemantic_Status == 14 &&
+               ReaderViewSemantic_TextBox == 15,
+               "semantic role identities changed");
+_Static_assert(ReaderViewSemanticControl_RightActionDelete == 34 &&
+               ReaderViewSemanticControl_DirectPageTrigger == 35 &&
+               ReaderViewSemanticControl_DirectPageValidation == 38,
+               "semantic control identities changed");
+_Static_assert(ReaderViewFrameError_InvalidAttachment == (1u << 12) &&
+               ReaderViewFrameError_TextCapacity == (1u << 13),
+               "frame-error identities changed");
 
 enum
 {
@@ -81,6 +202,9 @@ enum
   RV_TEXT_CARET_BLINK_HIDDEN_FRAMES = 30,
   RV_PROGRESS_BOTTOM_INSET = 20,
   RV_PROGRESS_HIT_HEIGHT = 18,
+  RV_DIRECT_PAGE_POPUP_WIDTH = 320,
+  RV_DIRECT_PAGE_POPUP_HEIGHT = 178,
+  RV_DIRECT_PAGE_INPUT_HEIGHT = 34,
   RV_FONT_POPUP_ANCHOR_X = 86,
   RV_FONT_POPUP_BODY_WIDTH = 144,
   RV_FONT_POPUP_GAP = 6,
@@ -649,6 +773,19 @@ rv_has_document_flag(const ReaderViewProjection *projection,
   return (projection->document_flags & flag) != 0;
 }
 
+static UI0B32
+rv_direct_page_available(const ReaderViewBuildInput *input)
+{
+  return input && input->layout && input->projection &&
+    input->layout->progress_visible &&
+    rv_has_feature(input->projection,
+                   ReaderViewFeature_DirectPageNumber) &&
+    rv_has_document_flag(input->projection, ReaderViewDocument_Open) &&
+    input->projection->progress.location_count > 0 &&
+    input->projection->progress.page_count > 0 &&
+    input->projection->progress.can_seek;
+}
+
 static void
 rv_history_init(UI0TextInputHistory *history,
                 UI0TextInputHistoryEdit *edits,
@@ -665,6 +802,426 @@ rv_history_init(UI0TextInputHistory *history,
   history->text_cap = text_cap;
   history->scratch_storage = scratch;
   history->scratch_cap = scratch_cap;
+}
+
+static UI0B32
+rv_direct_page_history_storage_valid(const ReaderViewState *state)
+{
+  const UI0TextInputHistory *history;
+  UI0U64 index;
+  if (!state) return 0;
+  history = &state->direct_page_history;
+  if (state->direct_page_input.history != history ||
+      history->edits != state->direct_page_history_edits ||
+      history->edit_cap != READER_VIEW_DIRECT_PAGE_HISTORY_EDIT_CAP ||
+      history->text_storage != state->direct_page_history_text ||
+      history->text_cap != READER_VIEW_DIRECT_PAGE_HISTORY_TEXT_CAP ||
+      history->scratch_storage != state->direct_page_history_scratch ||
+      history->scratch_cap != READER_VIEW_DIRECT_PAGE_DRAFT_CAP ||
+      history->edit_count > history->edit_cap ||
+      history->edit_index > history->edit_count ||
+      history->text_size > history->text_cap ||
+      history->scratch_size > READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 ||
+      history->scratch_caret > history->scratch_size ||
+      history->scratch_anchor > history->scratch_size)
+    return 0;
+  for (index = 0; index < history->edit_count; ++index)
+  {
+    const UI0TextInputHistoryEdit *edit = history->edits + index;
+    if (edit->range_start > READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 ||
+        edit->deleted_size > READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 ||
+        edit->inserted_size > READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 ||
+        edit->payload_offset > history->text_size ||
+        edit->payload_size > history->text_size - edit->payload_offset ||
+        edit->deleted_size > edit->payload_size ||
+        edit->inserted_size != edit->payload_size - edit->deleted_size ||
+        edit->cursor_before > READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 ||
+        edit->anchor_before > READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 ||
+        edit->cursor_after > READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 ||
+        edit->anchor_after > READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1)
+      return 0;
+  }
+  return 1;
+}
+
+static UI0B32
+rv_normalize_direct_page_edit(ReaderViewState *state)
+{
+  UI0S32 length;
+  UI0S32 caret;
+  UI0S32 anchor;
+  UI0B32 changed = 0;
+  UI0B32 reset_history = 0;
+  if (!state) return 0;
+
+  length = state->direct_page_draft_length;
+  if (length < 0)
+  {
+    length = 0;
+    changed = 1;
+    reset_history = 1;
+  }
+  else if (length >= READER_VIEW_DIRECT_PAGE_DRAFT_CAP)
+  {
+    length = READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1;
+    changed = 1;
+    reset_history = 1;
+  }
+  state->direct_page_draft_length = length;
+  if (state->direct_page_draft[length] != 0)
+  {
+    state->direct_page_draft[length] = 0;
+    changed = 1;
+  }
+
+  caret = rv_clamp(state->direct_page_input.caret, 0, length);
+  anchor = rv_clamp(state->direct_page_input.selection_anchor, 0, length);
+  if (caret != state->direct_page_input.caret ||
+      anchor != state->direct_page_input.selection_anchor ||
+      state->direct_page_input.scroll_x < 0)
+  {
+    state->direct_page_input.caret = caret;
+    state->direct_page_input.selection_anchor = anchor;
+    state->direct_page_input.scroll_x = rv_max(
+      state->direct_page_input.scroll_x, 0);
+    changed = 1;
+    reset_history = 1;
+  }
+  if ((UI0S32)state->direct_page_validation <
+        (UI0S32)ReaderViewDirectPageValidation_None ||
+      (UI0S32)state->direct_page_validation >
+        (UI0S32)ReaderViewDirectPageValidation_OutOfRange)
+  {
+    state->direct_page_validation = ReaderViewDirectPageValidation_None;
+    changed = 1;
+  }
+
+  if (!rv_direct_page_history_storage_valid(state))
+  {
+    rv_history_init(&state->direct_page_history,
+                    state->direct_page_history_edits,
+                    READER_VIEW_DIRECT_PAGE_HISTORY_EDIT_CAP,
+                    state->direct_page_history_text,
+                    READER_VIEW_DIRECT_PAGE_HISTORY_TEXT_CAP,
+                    state->direct_page_history_scratch,
+                    READER_VIEW_DIRECT_PAGE_DRAFT_CAP);
+    state->direct_page_input.history = &state->direct_page_history;
+    changed = 1;
+    reset_history = 1;
+  }
+  if (reset_history)
+  {
+    ui0_text_input_history_reset(&state->direct_page_history);
+    state->direct_page_validation = ReaderViewDirectPageValidation_None;
+  }
+  return changed;
+}
+
+typedef struct RVDirectPageInsert
+{
+  char bytes[READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1];
+  UI0S32 count;
+  ReaderViewDirectPageValidation rejection;
+} RVDirectPageInsert;
+
+static UI0B32
+rv_text_transfer_valid(const UI0TextInputTransferBuffer *transfer)
+{
+  return transfer && transfer->data && transfer->length && transfer->cap > 0;
+}
+
+static UI0S32
+rv_text_transfer_length(const UI0TextInputTransferBuffer *transfer)
+{
+  UI0S32 length;
+  if (!rv_text_transfer_valid(transfer)) return 0;
+  length = *transfer->length;
+  return rv_clamp(length, 0, transfer->cap - 1);
+}
+
+static RVDirectPageInsert
+rv_direct_page_prepare_insert(const char *text,
+                              UI0S32 text_length,
+                              UI0S32 available)
+{
+  RVDirectPageInsert result;
+  UI0S32 inspect_count;
+  UI0S32 index;
+  UI0B32 saw_non_decimal = 0;
+  memset(&result, 0, sizeof(result));
+  if (!text || text_length <= 0) return result;
+
+  inspect_count = rv_min(text_length, READER_VIEW_DIRECT_PAGE_DRAFT_CAP);
+  for (index = 0; index < inspect_count; ++index)
+  {
+    char byte = text[index];
+    if (byte == 0 || byte == '\r' || byte == '\n')
+    {
+      continue;
+    }
+    if (byte < '0' || byte > '9') saw_non_decimal = 1;
+    if (result.count < READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1)
+      result.bytes[result.count] = byte;
+    result.count += 1;
+  }
+  if (text_length > inspect_count || result.count > available)
+  {
+    result.rejection = saw_non_decimal ?
+      ReaderViewDirectPageValidation_InvalidDecimal :
+      ReaderViewDirectPageValidation_Overflow;
+  }
+  return result;
+}
+
+static void
+rv_direct_page_shadow_replace(UI0TextInputBuffer *buffer,
+                              UI0TextInputState *state,
+                              const char *text,
+                              UI0S32 text_length)
+{
+  UI0S32 start = 0;
+  UI0S32 end = 0;
+  UI0S32 tail;
+  if (!buffer || !buffer->data || !buffer->length || !state ||
+      !text || text_length <= 0)
+    return;
+  ui0_text_input_selection_range(buffer, state, &start, &end);
+  tail = *buffer->length - end;
+  memmove(buffer->data + start + text_length,
+          buffer->data + end,
+          (size_t)(tail + 1));
+  memcpy(buffer->data + start, text, (size_t)text_length);
+  *buffer->length = start + text_length + tail;
+  buffer->data[*buffer->length] = 0;
+  state->caret = start + text_length;
+  state->selection_anchor = state->caret;
+}
+
+static ReaderViewDirectPageValidation
+rv_preflight_direct_page_frame(const ReaderViewState *state,
+                               UI0TextInputFrameInput frame,
+                               UI0B32 pointer_selection_mutable)
+{
+  char shadow_text[READER_VIEW_DIRECT_PAGE_DRAFT_CAP];
+  char transfer_override[READER_VIEW_DIRECT_PAGE_DRAFT_CAP];
+  UI0S32 shadow_length;
+  UI0S32 transfer_override_length = 0;
+  UI0B32 has_transfer_override = 0;
+  UI0TextInputBuffer shadow_buffer;
+  UI0TextInputState shadow_state;
+  UI0S32 selection_start;
+  UI0S32 selection_end;
+  UI0S32 selection_size;
+  UI0S32 copied_size;
+  UI0S32 available;
+  UI0S32 pointer_safe_available;
+  RVDirectPageInsert insert;
+  const char *paste_text;
+  UI0S32 paste_length;
+  if (!state || frame.undo_pressed || frame.redo_pressed)
+    return ReaderViewDirectPageValidation_None;
+  if (pointer_selection_mutable && frame.paste_pressed &&
+      (frame.copy_pressed || frame.cut_pressed))
+    return ReaderViewDirectPageValidation_Overflow;
+
+  shadow_length = state->direct_page_draft_length;
+  pointer_safe_available = READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 -
+    shadow_length;
+  memcpy(shadow_text, state->direct_page_draft, (size_t)shadow_length);
+  shadow_text[shadow_length] = 0;
+  shadow_buffer.data = shadow_text;
+  shadow_buffer.length = &shadow_length;
+  shadow_buffer.cap = READER_VIEW_DIRECT_PAGE_DRAFT_CAP;
+  shadow_state = state->direct_page_input;
+  shadow_state.history = 0;
+  if (pointer_selection_mutable)
+    shadow_state.selection_anchor = shadow_state.caret;
+
+  if (frame.select_all)
+    ui0_text_input_select_all(&shadow_buffer, &shadow_state);
+  if (frame.move_start)
+  {
+    if (frame.extend_selection)
+      ui0_text_input_select_to_start(&shadow_buffer, &shadow_state);
+    else
+      ui0_text_input_move_caret_to_start(&shadow_buffer, &shadow_state);
+  }
+  if (frame.move_end)
+  {
+    if (frame.extend_selection)
+      ui0_text_input_select_to_end(&shadow_buffer, &shadow_state);
+    else
+      ui0_text_input_move_caret_to_end(&shadow_buffer, &shadow_state);
+  }
+  if (frame.move_delta != 0)
+  {
+    if (frame.extend_selection)
+      ui0_text_input_select_move(&shadow_buffer, &shadow_state,
+                                 frame.move_delta);
+    else
+      ui0_text_input_move_caret(&shadow_buffer, &shadow_state,
+                                frame.move_delta);
+  }
+
+  ui0_text_input_selection_range(&shadow_buffer, &shadow_state,
+                                 &selection_start, &selection_end);
+  selection_size = selection_end - selection_start;
+  if ((frame.copy_pressed || frame.cut_pressed) && selection_size > 0 &&
+      rv_text_transfer_valid(frame.transfer_buffer))
+  {
+    copied_size = rv_min(selection_size, frame.transfer_buffer->cap - 1);
+    memcpy(transfer_override, shadow_text + selection_start,
+           (size_t)copied_size);
+    transfer_override[copied_size] = 0;
+    transfer_override_length = copied_size;
+    has_transfer_override = 1;
+    if (frame.cut_pressed && copied_size == selection_size)
+      (void)ui0_text_input_backspace(&shadow_buffer, &shadow_state);
+  }
+
+  if (frame.paste_pressed && rv_text_transfer_valid(frame.transfer_buffer))
+  {
+    paste_text = has_transfer_override ? transfer_override :
+      frame.transfer_buffer->data;
+    paste_length = has_transfer_override ? transfer_override_length :
+      rv_text_transfer_length(frame.transfer_buffer);
+    ui0_text_input_selection_range(&shadow_buffer, &shadow_state,
+                                   &selection_start, &selection_end);
+    available = READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 -
+      (shadow_length - (selection_end - selection_start));
+    if (pointer_selection_mutable)
+      available = rv_min(available, pointer_safe_available);
+    insert = rv_direct_page_prepare_insert(paste_text, paste_length, available);
+    if (insert.rejection != ReaderViewDirectPageValidation_None)
+      return insert.rejection;
+    rv_direct_page_shadow_replace(&shadow_buffer, &shadow_state,
+                                  insert.bytes, insert.count);
+  }
+
+  if (frame.backspace_pressed)
+    (void)ui0_text_input_backspace(&shadow_buffer, &shadow_state);
+  if (frame.delete_pressed)
+    (void)ui0_text_input_delete(&shadow_buffer, &shadow_state);
+
+  if (frame.text && frame.text_len > 0)
+  {
+    ui0_text_input_selection_range(&shadow_buffer, &shadow_state,
+                                   &selection_start, &selection_end);
+    available = READER_VIEW_DIRECT_PAGE_DRAFT_CAP - 1 -
+      (shadow_length - (selection_end - selection_start));
+    if (pointer_selection_mutable)
+      available = rv_min(available, pointer_safe_available);
+    insert = rv_direct_page_prepare_insert(frame.text, frame.text_len,
+                                           available);
+    if (insert.rejection != ReaderViewDirectPageValidation_None)
+      return insert.rejection;
+  }
+  return ReaderViewDirectPageValidation_None;
+}
+
+static void
+rv_reset_direct_page_edit(ReaderViewState *state)
+{
+  if (!state) return;
+  ui0_text_input_state_init(&state->direct_page_input);
+  rv_history_init(&state->direct_page_history,
+                  state->direct_page_history_edits,
+                  READER_VIEW_DIRECT_PAGE_HISTORY_EDIT_CAP,
+                  state->direct_page_history_text,
+                  READER_VIEW_DIRECT_PAGE_HISTORY_TEXT_CAP,
+                  state->direct_page_history_scratch,
+                  READER_VIEW_DIRECT_PAGE_DRAFT_CAP);
+  state->direct_page_input.history = &state->direct_page_history;
+  memset(state->direct_page_draft, 0, sizeof(state->direct_page_draft));
+  state->direct_page_draft_length = 0;
+  state->direct_page_validation = ReaderViewDirectPageValidation_None;
+}
+
+static void
+rv_clear_direct_page_interaction(ReaderViewState *state,
+                                 UI0SignalContext *signals)
+{
+  UI0U64 tag;
+  if (!state) return;
+  for (tag = 170; tag <= 171; ++tag)
+  {
+    UI0ID id = rv_id(tag, 0);
+    if (state->hot_id == id) state->hot_id = 0;
+    if (state->active_id == id) state->active_id = 0;
+    if (state->pending_accessibility_focus_id == id)
+      state->pending_accessibility_focus_id = 0;
+    if (state->pending_accessibility_invoke_id == id)
+      state->pending_accessibility_invoke_id = 0;
+    if (signals)
+    {
+      if (signals->hot_id == id) signals->hot_id = 0;
+      if (signals->active_id == id) signals->active_id = 0;
+    }
+  }
+}
+
+static UI0S32
+rv_u64_decimal(char *buffer, UI0S32 cap, UI0U64 value)
+{
+  char reverse[20];
+  UI0S32 count = 0;
+  UI0S32 index;
+  if (!buffer || cap <= 1) return 0;
+  do
+  {
+    reverse[count++] = (char)('0' + value % 10ull);
+    value /= 10ull;
+  } while (value != 0 && count < (UI0S32)sizeof(reverse));
+  if (count >= cap) return 0;
+  for (index = 0; index < count; ++index)
+    buffer[index] = reverse[count - index - 1];
+  buffer[count] = 0;
+  return count;
+}
+
+static ReaderViewDirectPageValidation
+rv_validate_direct_page(const char *draft,
+                        UI0S32 length,
+                        UI0U64 page_count,
+                        UI0U64 *out_page)
+{
+  UI0U64 value = 0;
+  UI0S32 index;
+  if (out_page) *out_page = 0;
+  if (!draft || length <= 0) return ReaderViewDirectPageValidation_Empty;
+  for (index = 0; index < length; ++index)
+  {
+    UI0U64 digit;
+    if (draft[index] < '0' || draft[index] > '9')
+      return ReaderViewDirectPageValidation_InvalidDecimal;
+    digit = (UI0U64)(draft[index] - '0');
+    if (value > (UINT64_MAX - digit) / 10ull)
+      return ReaderViewDirectPageValidation_Overflow;
+    value = value * 10ull + digit;
+  }
+  if (value == 0 || value > page_count)
+    return ReaderViewDirectPageValidation_OutOfRange;
+  if (out_page) *out_page = value;
+  return ReaderViewDirectPageValidation_None;
+}
+
+static ReaderViewText
+rv_direct_page_validation_text(ReaderViewLabels labels,
+                               ReaderViewDirectPageValidation validation)
+{
+  switch (validation)
+  {
+    case ReaderViewDirectPageValidation_Overflow:
+      return labels.page_number_overflow;
+    case ReaderViewDirectPageValidation_OutOfRange:
+      return labels.page_number_out_of_range;
+    case ReaderViewDirectPageValidation_Empty:
+    case ReaderViewDirectPageValidation_InvalidDecimal:
+      return labels.invalid_page_number;
+    case ReaderViewDirectPageValidation_None:
+    default:
+      return rv_text(0, 0);
+  }
 }
 
 ReaderViewLabels
@@ -735,6 +1292,11 @@ reader_view_default_english_labels(void)
   labels.note_placeholder = rv_literal("Type a note");
   labels.save = rv_literal("Save");
   labels.cancel_note = rv_literal("Cancel note");
+  labels.page_number = rv_literal("Page number");
+  labels.page_number_input = rv_literal("Page number input");
+  labels.invalid_page_number = rv_literal("Enter a valid page number");
+  labels.page_number_overflow = rv_literal("Page number is too large");
+  labels.page_number_out_of_range = rv_literal("Page number is out of range");
   return labels;
 }
 
@@ -750,6 +1312,7 @@ reader_view_state_init(ReaderViewState *state)
   ui0_scroll_state_init(&state->right_scroll);
   ui0_scroll_state_init(&state->settings_scroll);
   ui0_text_input_state_init(&state->find_input);
+  ui0_text_input_state_init(&state->direct_page_input);
   ui0_text_area_state_init(&state->note_input);
   rv_history_init(&state->find_history,
                   state->find_history_edits,
@@ -765,7 +1328,15 @@ reader_view_state_init(ReaderViewState *state)
                   READER_VIEW_NOTE_HISTORY_TEXT_CAP,
                   state->note_history_scratch,
                   READER_VIEW_NOTE_DRAFT_CAP);
+  rv_history_init(&state->direct_page_history,
+                  state->direct_page_history_edits,
+                  READER_VIEW_DIRECT_PAGE_HISTORY_EDIT_CAP,
+                  state->direct_page_history_text,
+                  READER_VIEW_DIRECT_PAGE_HISTORY_TEXT_CAP,
+                  state->direct_page_history_scratch,
+                  READER_VIEW_DIRECT_PAGE_DRAFT_CAP);
   state->find_input.history = &state->find_history;
+  state->direct_page_input.history = &state->direct_page_history;
   state->note_input.history = &state->note_history;
 }
 
@@ -1456,6 +2027,11 @@ rv_validate_projection(const ReaderViewProjection *projection)
   RV_VALIDATE_LABEL(note_placeholder);
   RV_VALIDATE_LABEL(save);
   RV_VALIDATE_LABEL(cancel_note);
+  RV_VALIDATE_LABEL(page_number);
+  RV_VALIDATE_LABEL(page_number_input);
+  RV_VALIDATE_LABEL(invalid_page_number);
+  RV_VALIDATE_LABEL(page_number_overflow);
+  RV_VALIDATE_LABEL(page_number_out_of_range);
 #undef RV_VALIDATE_LABEL
   return errors;
 }
@@ -1534,6 +2110,11 @@ rv_resolve_labels(ReaderViewLabels supplied)
   RV_LABEL(note_placeholder);
   RV_LABEL(save);
   RV_LABEL(cancel_note);
+  RV_LABEL(page_number);
+  RV_LABEL(page_number_input);
+  RV_LABEL(invalid_page_number);
+  RV_LABEL(page_number_overflow);
+  RV_LABEL(page_number_out_of_range);
 #undef RV_LABEL
   return supplied;
 }
@@ -1706,6 +2287,24 @@ rv_set_text_binding_match(RVBuildContext *ctx,
     {
       binding->match_start = match_start;
       binding->match_size = match_size;
+      return;
+    }
+  }
+}
+
+static void
+rv_set_text_binding_style(RVBuildContext *ctx,
+                          UI0ID source_id,
+                          ReaderViewTextStyle style)
+{
+  UI0S32 index;
+  if (!ctx) return;
+  for (index = ctx->text_count - 1; index >= 0; --index)
+  {
+    ReaderViewTextBinding *binding = ctx->storage->text_bindings + index;
+    if (binding->source_id == source_id)
+    {
+      binding->style = style;
       return;
     }
   }
@@ -2240,6 +2839,38 @@ rv_add_text_record_styled(RVBuildContext *ctx,
                         rv_text(0, 0), source_key, 0, 0, 0);
 }
 
+static void
+rv_add_popup_text_record(RVBuildContext *ctx,
+                         UI0ID id,
+                         UI0ID parent_id,
+                         UI0Rect rect,
+                         ReaderViewText text,
+                         ReaderViewTextStyle style,
+                         ReaderViewSemanticRole role,
+                         ReaderViewSemanticFlags flags)
+{
+  UI0ControlRecord *record;
+  if (ctx->control_count >= READER_VIEW_CONTROL_CAP)
+  {
+    ctx->frame->error_flags |= ReaderViewFrameError_RecordCap;
+    return;
+  }
+  record = ctx->storage->control_records + ctx->control_count++;
+  memset(record, 0, sizeof(*record));
+  record->id = id;
+  record->kind = UI0ControlKind_Label;
+  record->box_index = UI0LayoutInvalidIndex;
+  record->root = UI0RootKind_Popup;
+  record->rect = rect;
+  record->clip_rect = rect;
+  record->text_rect = rect;
+  record->label_hash = rv_text_hash(text);
+  record->label_len = text.size;
+  (void)rv_add_binding(ctx, id, text, style);
+  (void)rv_add_semantic(ctx, id, parent_id, role, flags, rect, text,
+                        rv_text(0, 0), 0, 0, 0, 0);
+}
+
 static UI0S32
 rv_next_enabled_choice(const ReaderViewChoiceControl *control, UI0S32 direction)
 {
@@ -2364,6 +2995,11 @@ rv_handle_escape(RVBuildContext *ctx)
     {
       state->right_menu_key = 0;
       state->right_menu_actions = ReaderViewRightAction_None;
+    }
+    if (dismissed_popup == ReaderViewPopup_DirectPageNumber)
+    {
+      rv_clear_direct_page_interaction(state, &ctx->signals);
+      rv_reset_direct_page_edit(state);
     }
   }
   else if (state->left_panel != ReaderViewLeftPanel_None)
@@ -3311,6 +3947,12 @@ rv_popup_rect(const ReaderViewBuildInput *input)
       input,
       rv_find_right_row(input->projection, state->right_menu_key));
   }
+  else if (state->popup == ReaderViewPopup_DirectPageNumber)
+  {
+    result = rv_centered_rect(bounds,
+                              RV_DIRECT_PAGE_POPUP_WIDTH,
+                              RV_DIRECT_PAGE_POPUP_HEIGHT);
+  }
   else if (state->popup == ReaderViewPopup_SelectionTools)
   {
     UI0Rect anchor = input->projection->selection.anchor_rect;
@@ -3643,6 +4285,8 @@ rv_close_popup_and_restore_focus(RVBuildContext *ctx)
     if (state->pending_accessibility_invoke_id == record->id)
       state->pending_accessibility_invoke_id = 0;
   }
+  if (dismissed == ReaderViewPopup_DirectPageNumber)
+    rv_clear_direct_page_interaction(state, &ctx->signals);
   rv_clear_prior_popup_interaction(state, restore_id);
   state->popup = ReaderViewPopup_None;
   state->restore_focus_id = 0;
@@ -4245,12 +4889,12 @@ rv_add_find_input(RVBuildContext *ctx,
                           &state->find_input);
   if (ctx->text_inputs.record_count > 0)
     rv_apply_reference_find_caret_height(
-      ctx->storage->text_input_records +
+      ctx->text_inputs.records +
       (ctx->text_inputs.record_count - 1));
   query = reader_view_find_query(state);
   if (query.size == 0 && ctx->text_inputs.record_count > 0)
   {
-    UI0TextInputRecord *record = ctx->storage->text_input_records +
+    UI0TextInputRecord *record = ctx->text_inputs.records +
       (ctx->text_inputs.record_count - 1);
     /* Frozen a6b paints `Search in book|` while the empty input is focused. */
     record->state |= UI0TextInputState_PlaceholderVisible;
@@ -4276,7 +4920,7 @@ rv_add_find_input(RVBuildContext *ctx,
   control->rect = semantic_rect;
   control->clip_rect = field_rect;
   if (ctx->text_inputs.record_count > 0)
-    control->text_rect = ctx->storage->text_input_records[0].text_rect;
+    control->text_rect = ctx->text_inputs.records[0].text_rect;
   control->label_hash = rv_text_hash(display_text);
   control->label_len = display_text.size;
   (void)rv_add_binding(ctx, input_id, display_text,
@@ -4317,7 +4961,7 @@ rv_sync_cleared_find_input(RVBuildContext *ctx,
   ReaderViewState *state = ctx->input->state;
   UI0ControlRecord *control = rv_control_record_for_id(ctx, input_id);
   UI0TextInputRecord *record = ctx->text_inputs.record_count > 0 ?
-    ctx->storage->text_input_records : 0;
+    ctx->text_inputs.records : 0;
   UI0S32 index;
   if (control)
   {
@@ -5433,6 +6077,28 @@ rv_gutter_icon_control(RVBuildContext *ctx,
 }
 
 static void
+rv_open_direct_page_popup(RVBuildContext *ctx, UI0ID trigger_id)
+{
+  ReaderViewState *state;
+  UI0U64 one_based_page;
+  if (!ctx || !ctx->input || !ctx->input->state ||
+      !ctx->input->projection || !rv_direct_page_available(ctx->input))
+    return;
+  state = ctx->input->state;
+  rv_reset_direct_page_edit(state);
+  one_based_page = ctx->input->projection->progress.page_index + 1ull;
+  state->direct_page_draft_length = rv_u64_decimal(
+    state->direct_page_draft,
+    READER_VIEW_DIRECT_PAGE_DRAFT_CAP,
+    one_based_page);
+  state->direct_page_input.caret = state->direct_page_draft_length;
+  state->direct_page_input.selection_anchor = 0;
+  state->popup = ReaderViewPopup_DirectPageNumber;
+  state->restore_focus_id = trigger_id;
+  ctx->frame->change_flags |= ReaderViewFrameChange_StateChanged;
+}
+
+static void
 rv_build_paging_and_progress(RVBuildContext *ctx, ReaderViewLabels labels)
 {
   const ReaderViewProjection *projection = ctx->input->projection;
@@ -5537,16 +6203,43 @@ rv_build_paging_and_progress(RVBuildContext *ctx, ReaderViewLabels labels)
                           ReaderViewSetting_FontFamily, ReaderViewRightRow_Bookmark,
                           ReaderViewRightFilter_All, location, rv_text(0, 0));
     }
-    rv_add_text_record_styled(ctx, rv_id(403, 0), 0,
-                              rv_rect(layout->page_surface_rect.x,
-                                      visual_track_y - footer_gap -
-                                        footer_height,
-                                      layout->page_surface_rect.w,
-                                      footer_height),
-                              projection->progress.label,
-                              ReaderViewTextStyle_ChromeMetadata,
-                              ReaderViewSemantic_Status,
-                              ReaderViewSemantic_Enabled, 0);
+    {
+      UI0ID label_id = rv_id(403, 0);
+      UI0Rect label_rect = rv_rect(layout->page_surface_rect.x,
+                                   visual_track_y - footer_gap -
+                                     footer_height,
+                                   layout->page_surface_rect.w,
+                                   footer_height);
+      if (rv_direct_page_available(ctx->input))
+      {
+        if (rv_add_control(ctx, label_id, 0,
+                           UI0ControlKind_TextButton,
+                           ReaderViewSemantic_Button,
+                           UI0RootKind_Normal,
+                           label_rect,
+                           projection->progress.label,
+                           rv_text(0, 0), 0,
+                           1, 0, 0,
+                           ctx->input->state->popup ==
+                             ReaderViewPopup_DirectPageNumber,
+                           0))
+          rv_open_direct_page_popup(ctx, label_id);
+        rv_make_control_quiet(ctx, label_id);
+        rv_set_text_binding_style(ctx, label_id,
+                                  ReaderViewTextStyle_ChromeMetadata);
+        rv_set_semantic_control(
+          ctx, label_id, ReaderViewSemanticControl_DirectPageTrigger);
+      }
+      else
+      {
+        rv_add_text_record_styled(ctx, label_id, 0,
+                                  label_rect,
+                                  projection->progress.label,
+                                  ReaderViewTextStyle_ChromeMetadata,
+                                  ReaderViewSemantic_Status,
+                                  ReaderViewSemantic_Enabled, 0);
+      }
+    }
   }
 }
 
@@ -5865,6 +6558,10 @@ rv_filter_reference_chrome_draws(RVBuildContext *ctx)
       !ctx->progress_thumb_visible &&
       (command.op == UI0DrawOp_SliderThumb ||
        command.op == UI0DrawOp_FocusRing);
+    UI0B32 progress_label_shell =
+      command.source_id == progress_label_id &&
+      (command.op == UI0DrawOp_ControlFill ||
+       command.op == UI0DrawOp_ControlBorder);
     UI0B32 left_panel_shell = command.source_id == ctx->left_panel_id &&
       (command.op == UI0DrawOp_ControlFill ||
        command.op == UI0DrawOp_ControlBorder);
@@ -5883,7 +6580,8 @@ rv_filter_reference_chrome_draws(RVBuildContext *ctx)
     if (manual_find_input ||
         (command.source_id == right_filter_id &&
          command.op == UI0DrawOp_FocusRing) ||
-        gutter_shell || hidden_progress_thumb || left_panel_shell ||
+        gutter_shell || hidden_progress_thumb || progress_label_shell ||
+        left_panel_shell ||
         star_shell || right_row_shell ||
         rv_has_sidenav_visual(ctx, command.source_id) ||
         (visual_fill && command.op != UI0DrawOp_ControlFill) ||
@@ -6453,6 +7151,208 @@ rv_apply_semantic_focus_navigation(RVBuildContext *ctx)
 }
 
 static void
+rv_build_direct_page_popup(RVBuildContext *ctx,
+                           UI0Rect popup,
+                           ReaderViewLabels labels)
+{
+  ReaderViewState *state = ctx->input->state;
+  const ReaderViewProgressProjection *progress =
+    &ctx->input->projection->progress;
+  UI0ID input_id = rv_id(170, 0);
+  UI0ID commit_id = rv_id(171, 0);
+  UI0ID title_id = rv_id(172, 0);
+  UI0ID validation_id = rv_id(173, 0);
+  UI0Rect title_rect = rv_rect(popup.x + 20, popup.y + 14,
+                               rv_max(popup.w - 40, 1), 24);
+  UI0Rect input_rect = rv_rect(popup.x + 20, popup.y + 46,
+                               rv_max(popup.w - 40, 1),
+                               RV_DIRECT_PAGE_INPUT_HEIGHT);
+  UI0Rect validation_rect = rv_rect(popup.x + 20, popup.y + 84,
+                                    rv_max(popup.w - 40, 1), 34);
+  UI0Rect commit_rect = rv_rect(popup.x + popup.w - 104,
+                                popup.y + popup.h - 46,
+                                84, 32);
+  UI0BoxDesc box_desc;
+  UI0S32 box_index;
+  UI0TextInputSpec spec;
+  UI0TextInputBuffer buffer;
+  UI0TextInputResult result;
+  UI0TextInputRecord *text_record = 0;
+  UI0S32 text_record_start = ctx->text_inputs.record_count;
+  ReaderViewText draft;
+  ReaderViewText display_text;
+  ReaderViewText validation_text;
+  ReaderViewDirectPageValidation validation;
+  ReaderViewDirectPageValidation commit_validation;
+  UI0U64 parsed_page = 0;
+  UI0B32 blocked;
+  UI0B32 commit_invoked;
+  UI0B32 commit_requested;
+  UI0B32 pointer_selection_mutable;
+  ReaderViewDirectPageValidation rejected_validation =
+    ReaderViewDirectPageValidation_None;
+
+  if (rv_normalize_direct_page_edit(state))
+    ctx->frame->change_flags |= ReaderViewFrameChange_StateChanged;
+
+  rv_add_popup_text_record(ctx, title_id, ctx->popup_id,
+                           title_rect, labels.page_number,
+                           ReaderViewTextStyle_Default,
+                           ReaderViewSemantic_Status,
+                           ReaderViewSemantic_Enabled);
+
+  if (state->pending_accessibility_focus_id == input_id ||
+      state->pending_accessibility_invoke_id == input_id)
+  {
+    state->pending_accessibility_focus_id = 0;
+    state->pending_accessibility_invoke_id = 0;
+    if (state->popup == ReaderViewPopup_DirectPageNumber)
+      rv_move_focus(ctx, input_id, 1);
+  }
+
+  box_desc = ui0_box_desc("reader.direct_page.input",
+                          UI0LayoutInvalidIndex,
+                          UI0Axis_X,
+                          ui0_size_fixed(input_rect.w),
+                          ui0_size_fixed(input_rect.h));
+  box_index = ui0_layout_add_box(&ctx->input_layout, &box_desc);
+  if (box_index == UI0LayoutInvalidIndex ||
+      !ui0_layout_solve(&ctx->input_layout, box_index, input_rect))
+  {
+    ctx->frame->error_flags |= ReaderViewFrameError_RecordCap;
+    return;
+  }
+
+  memset(&spec, 0, sizeof(spec));
+  spec.id = input_id;
+  spec.box_index = box_index;
+  spec.root = UI0RootKind_Popup;
+  spec.placeholder = labels.page_number.data;
+  spec.placeholder_len = labels.page_number.size;
+  spec.frame_input = ctx->input->input->direct_page_text;
+  pointer_selection_mutable =
+    (ctx->signals.input.flags &
+     (UI0Input_PointerDown | UI0Input_PointerPressed)) != 0;
+  rejected_validation = rv_preflight_direct_page_frame(
+    state, spec.frame_input, pointer_selection_mutable);
+  if (rejected_validation != ReaderViewDirectPageValidation_None)
+  {
+    /* Reject the complete frame edit and Enter path transactionally. */
+    memset(&spec.frame_input, 0, sizeof(spec.frame_input));
+  }
+  buffer.data = state->direct_page_draft;
+  buffer.length = &state->direct_page_draft_length;
+  buffer.cap = READER_VIEW_DIRECT_PAGE_DRAFT_CAP;
+  result = ui0_text_input(&ctx->text_inputs,
+                          &ctx->signals,
+                          &ctx->input_layout,
+                          spec,
+                          &buffer,
+                          &state->direct_page_input);
+  if ((result.state & UI0TextInputState_Focused) == 0)
+    rejected_validation = ReaderViewDirectPageValidation_None;
+  if (ctx->text_inputs.record_count > text_record_start)
+  {
+    text_record = ctx->text_inputs.records + text_record_start;
+    rv_apply_reference_find_caret_height(text_record);
+  }
+  draft = rv_text(state->direct_page_draft,
+                  state->direct_page_draft_length);
+  display_text = draft.size > 0 ? draft : labels.page_number;
+  blocked = (result.state & UI0TextInputState_BlockedByRoot) != 0;
+
+  (void)rv_add_binding(ctx, input_id, display_text,
+                       ReaderViewTextStyle_Default);
+  validation = rv_validate_direct_page(
+    state->direct_page_draft,
+    state->direct_page_draft_length,
+    progress->page_count,
+    &parsed_page);
+  if (rejected_validation != ReaderViewDirectPageValidation_None)
+    validation = rejected_validation;
+  else if (!result.edited && state->direct_page_validation !=
+             ReaderViewDirectPageValidation_None)
+    validation = state->direct_page_validation;
+  (void)rv_add_semantic(
+    ctx, input_id, ctx->popup_id,
+    ReaderViewSemantic_TextBox,
+    rv_semantic_flags(ctx, input_id, !blocked, !blocked, 0, 0, 0),
+    input_rect, labels.page_number_input, draft, 0,
+    validation == ReaderViewDirectPageValidation_None ? parsed_page : 0,
+    1, progress->page_count);
+  rv_set_semantic_control(ctx, input_id,
+                          ReaderViewSemanticControl_DirectPageInput);
+
+  if (rejected_validation != ReaderViewDirectPageValidation_None)
+  {
+    state->direct_page_validation = rejected_validation;
+    ctx->frame->change_flags |= ReaderViewFrameChange_StateChanged;
+  }
+  else
+  {
+    if (result.edited && state->direct_page_validation !=
+          ReaderViewDirectPageValidation_None &&
+        state->direct_page_validation != validation)
+    {
+      state->direct_page_validation = validation;
+      ctx->frame->change_flags |= ReaderViewFrameChange_StateChanged;
+    }
+    if (result.edited)
+      ctx->frame->change_flags |= ReaderViewFrameChange_StateChanged;
+  }
+
+  commit_invoked = rv_add_control(
+    ctx, commit_id, ctx->popup_id,
+    UI0ControlKind_TextButton, ReaderViewSemantic_Button,
+    UI0RootKind_Popup, commit_rect,
+    labels.go_to, rv_text(0, 0), 0,
+    1, 0, 0, 0, 0);
+  rv_make_control_primary(ctx, commit_id);
+  rv_set_semantic_control(ctx, commit_id,
+                          ReaderViewSemanticControl_DirectPageCommit);
+  commit_requested = rejected_validation ==
+      ReaderViewDirectPageValidation_None &&
+    (result.committed || commit_invoked);
+  if (commit_requested)
+  {
+    commit_validation = state->direct_page_validation !=
+        ReaderViewDirectPageValidation_None ?
+      state->direct_page_validation : validation;
+    state->direct_page_validation = commit_validation;
+    if (commit_validation == ReaderViewDirectPageValidation_None)
+    {
+      (void)rv_add_action(ctx, ReaderViewAction_SeekLocation,
+                          0, 0, ReaderViewSetting_FontFamily,
+                          ReaderViewRightRow_Bookmark,
+                          ReaderViewRightFilter_All,
+                          parsed_page - 1ull, rv_text(0, 0));
+      rv_close_popup_and_restore_focus(ctx);
+      rv_reset_direct_page_edit(state);
+    }
+    else
+    {
+      rv_move_focus(ctx, input_id, 1);
+      ctx->frame->change_flags |= ReaderViewFrameChange_StateChanged;
+    }
+  }
+
+  validation_text = rv_direct_page_validation_text(
+    labels, state->direct_page_validation);
+  if (state->popup == ReaderViewPopup_DirectPageNumber &&
+      validation_text.size > 0)
+  {
+    rv_add_popup_text_record(ctx, validation_id, ctx->popup_id,
+                             validation_rect, validation_text,
+                             ReaderViewTextStyle_ChromeMetadata,
+                             ReaderViewSemantic_Status,
+                             ReaderViewSemantic_Enabled);
+    rv_set_semantic_control(
+      ctx, validation_id,
+      ReaderViewSemanticControl_DirectPageValidation);
+  }
+}
+
+static void
 rv_build_popup(RVBuildContext *ctx,
                ReaderViewPopupKind root_popup,
                UI0Rect popup,
@@ -6470,13 +7370,18 @@ rv_build_popup(RVBuildContext *ctx,
   (void)rv_add_surface(ctx, ctx->popup_id, 0,
                        UI0ControlKind_PopupSurface,
                        root_popup == ReaderViewPopup_SelectionTools ?
-                       ReaderViewSemantic_Group : ReaderViewSemantic_Menu,
+                         ReaderViewSemantic_Group :
+                       root_popup == ReaderViewPopup_DirectPageNumber ?
+                         ReaderViewSemantic_Dialog :
+                         ReaderViewSemantic_Menu,
                        UI0RootKind_Popup,
                        popup,
                        root_popup == ReaderViewPopup_RightFilter ?
                          labels.annotation_filters :
                        root_popup == ReaderViewPopup_RightRowActions ?
-                         labels.annotation_actions : labels.more);
+                         labels.annotation_actions :
+                       root_popup == ReaderViewPopup_DirectPageNumber ?
+                         labels.page_number : labels.more);
   switch (root_popup)
   {
     case ReaderViewPopup_SettingMenu:
@@ -6493,6 +7398,9 @@ rv_build_popup(RVBuildContext *ctx,
       break;
     case ReaderViewPopup_RightFilter:
       rv_build_right_filter_popup(ctx, popup, labels);
+      break;
+    case ReaderViewPopup_DirectPageNumber:
+      rv_build_direct_page_popup(ctx, popup, labels);
       break;
     default:
       break;
@@ -6679,6 +7587,11 @@ rv_popup_items(const ReaderViewBuildInput *input, UI0B32 focusable_only)
       if ((flags & ReaderViewSelection_CanTranslate) != 0)
         rv_popup_item_append(&result, rv_id(154, selection->selection_key));
     } break;
+
+    case ReaderViewPopup_DirectPageNumber:
+      rv_popup_item_append(&result, rv_id(170, 0));
+      rv_popup_item_append(&result, rv_id(171, 0));
+      break;
 
     case ReaderViewPopup_NoteEditor:
     {
@@ -7185,6 +8098,8 @@ rv_popup_owner_available(const ReaderViewBuildInput *input,
         input->projection->selection.selection_key != 0;
     case ReaderViewPopup_NoteEditor:
       return state->note_selection_key != 0;
+    case ReaderViewPopup_DirectPageNumber:
+      return rv_direct_page_available(input);
     default:
       return 0;
   }
@@ -7239,6 +8154,11 @@ rv_reconcile_popup_state(const ReaderViewBuildInput *input,
     {
       state->right_menu_key = 0;
       state->right_menu_actions = ReaderViewRightAction_None;
+    }
+    if (state->popup == ReaderViewPopup_DirectPageNumber)
+    {
+      rv_clear_direct_page_interaction(state, 0);
+      rv_reset_direct_page_edit(state);
     }
     state->popup = ReaderViewPopup_None;
     state->restore_focus_id = 0;
@@ -7316,6 +8236,13 @@ rv_capture_state_snapshots(RVBuildContext *ctx,
     {
       state->prior_popup_item_ids[state->prior_popup_item_count++] =
         rv_id(502, state->note_selection_key);
+    }
+    if (built_popup == ReaderViewPopup_DirectPageNumber &&
+        state->prior_popup_item_count <
+          READER_VIEW_POPUP_ITEM_SNAPSHOT_CAP)
+    {
+      state->prior_popup_item_ids[state->prior_popup_item_count++] =
+        rv_id(170, 0);
     }
     for (index = 0; index < ctx->control_count &&
          state->prior_popup_item_count <
@@ -7808,7 +8735,7 @@ reader_view_build(const ReaderViewBuildInput *input,
                    READER_VIEW_LAYOUT_BOX_CAP);
   ui0_text_input_context_init(&ctx.text_inputs);
   ui0_text_input_begin_frame(&ctx.text_inputs,
-                             storage->text_input_records,
+                             storage->api4_text_input_records,
                              READER_VIEW_TEXT_INPUT_CAP);
   ctx.text_inputs.frame_index = input->frame_index;
   ctx.text_inputs.style = ui0_text_input_style_from_resolved(input->theme);
@@ -7947,6 +8874,11 @@ reader_view_build(const ReaderViewBuildInput *input,
       input->state->right_menu_key = 0;
       input->state->right_menu_actions = ReaderViewRightAction_None;
     }
+    if (root_popup == ReaderViewPopup_DirectPageNumber)
+    {
+      rv_clear_direct_page_interaction(input->state, &ctx.signals);
+      rv_reset_direct_page_edit(input->state);
+    }
     rv_move_focus(&ctx, restore_id, focus_visible);
     out_frame->change_flags |= ReaderViewFrameChange_StateChanged;
   }
@@ -8040,9 +8972,16 @@ reader_view_build(const ReaderViewBuildInput *input,
     &ctx.draw, rv_text_caret_is_visible(input->frame_index));
   {
     UI0S32 text_input_draw_start = ctx.draw.command_count;
-    (void)ui0_text_input_draw_records(&ctx.draw,
-                                      storage->text_input_records,
-                                      ctx.text_inputs.record_count);
+    UI0S32 text_input_index;
+    for (text_input_index = 0;
+         text_input_index < ctx.text_inputs.record_count;
+         ++text_input_index)
+    {
+      const UI0TextInputRecord *record =
+        ctx.text_inputs.records + text_input_index;
+      if (record->root == UI0RootKind_Normal)
+        (void)ui0_text_input_draw_records(&ctx.draw, record, 1);
+    }
     rv_restore_find_caret_clip(&ctx, text_input_draw_start);
   }
   (void)ui0_sidenav_draw_records(&ctx.draw, &ctx.sidenav_visuals);
@@ -8064,6 +9003,18 @@ reader_view_build(const ReaderViewBuildInput *input,
     }
   }
   rv_filter_selection_swatch_draws(&ctx);
+  {
+    UI0S32 text_input_index;
+    for (text_input_index = 0;
+         text_input_index < ctx.text_inputs.record_count;
+         ++text_input_index)
+    {
+      const UI0TextInputRecord *record =
+        ctx.text_inputs.records + text_input_index;
+      if (record->root != UI0RootKind_Normal)
+        (void)ui0_text_input_draw_records(&ctx.draw, record, 1);
+    }
+  }
   {
     UI0S32 text_area_draw_start = ctx.draw.command_count;
     (void)ui0_text_area_draw_records(&ctx.draw, &ctx.text_areas);
@@ -8128,6 +9079,10 @@ reader_view_build(const ReaderViewBuildInput *input,
       (ctx.sidenav_visuals.error_flags & UI0SidenavError_BadInput) != 0 ||
       (ctx.draw.error_flags & UI0DrawError_BadInput) != 0)
     out_frame->error_flags |= ReaderViewFrameError_BadInput;
+  if ((ctx.text_inputs.error_flags &
+       (UI0TextInputError_BufferFull |
+        UI0TextInputError_TransferTruncated)) != 0)
+    out_frame->error_flags |= ReaderViewFrameError_TextCapacity;
 
   out_frame->draw_commands = storage->draw_commands;
   out_frame->draw_command_count = ctx.draw.command_count;

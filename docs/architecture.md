@@ -53,17 +53,39 @@ A trailing toolbar slot is reserved for host-owned behavior. Product-specific co
 
 Stable source keys keep projected rows and choices associated with their transient state across builds. Controls return keyed actions for operations such as navigation, search, selection, settings, annotations, and panel changes.
 
-Readerview0 may keep bounded UI editing state, including a find query or note draft. Saving, deleting, searching a document, and changing persistent application state remain host operations. Host acknowledgements complete operations that need an explicit success or failure result.
+Readerview0 may keep bounded UI editing state, including a find query, direct
+page-number draft, or note draft. The direct page editor is opt-in: while the
+feature is enabled for an open, seekable document with visible progress and
+nonzero location and page counts, the progress label opens a contained popup.
+It displays and validates pages as one-based decimal values, then returns the
+existing zero-based `SeekLocation` action.
+Saving, deleting, searching or seeking a document, and changing persistent
+application state remain host operations. Host acknowledgements complete
+operations that need an explicit success or failure result.
 
 ## Focus and accessibility
 
 Readerview0 owns portable focus identities, traversal order, modal containment, semantic roles, and semantic states. Pointer, keyboard, and native accessibility requests enter the same bounded interaction path.
+
+Find and direct-page editing use independent fixed-capacity text-input state and
+history. API 4 uses an appended two-record frame-storage block while retaining
+the API 3 one-record member and every following API 3 offset. A direct-page
+popup contains keyboard and accessibility focus, restores the exact footer
+trigger after commit or cancellation, and never replays blocked requests into
+the Find field behind it.
 
 The application owns native accessibility objects, platform event translation, announcements, and invocation. Native adapters should use semantic identities and source keys rather than localized labels.
 
 ## Dependency and package contract
 
 Consumers include `code/readerview0.h` and compile `code/readerview0.c` exactly once. `code/readerview0_sources.manifest` is the authoritative source closure.
+
+Readerview0 is source-consumed and API-version-pinned rather than binary-stable.
+Consumers rebuild when the API advances. Append-only growth is measured against
+the previous source layout: nested value tails may intentionally shift later
+members of their outer record when that transition is documented and guarded.
+Large caller-owned `ReaderViewFrameStorage` instead preserves every previous
+member offset and appends new scratch blocks only after the frozen prefix.
 
 Readerview0 exact-pins UI0 and UI0's required Ground0 revision under `vendor/ui0_dependency/`. The package build verifies repository identity, commits, versions, API compatibility, manifests, and clean checkouts before running tests.
 

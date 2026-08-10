@@ -2,6 +2,8 @@
 
 ## Current contract
 
+- [Direct page-number API 4](slices/reader_view_direct_page_number_api4.md) - opt-in footer trigger, bounded editing, validation, actions, and adoption contract.
+
 - [Architecture and ownership](architecture.md) — package responsibilities, data flow, lifetimes, and integration.
 
 ## Historical records
